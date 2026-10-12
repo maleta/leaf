@@ -55,6 +55,7 @@ export interface DirListing {
 }
 
 export type MenuCommand =
+  | 'new-file'
   | 'open'
   | 'save'
   | 'save-as'
@@ -68,3 +69,33 @@ export type MenuCommand =
   | 'zoom-in'
   | 'zoom-out'
   | 'zoom-reset'
+
+export const UNTITLED = 'untitled:'
+
+/** Tabs created in the app have a placeholder path until their first save. */
+export function isUntitled(path: string): boolean {
+  return path.startsWith(UNTITLED)
+}
+
+export type ViewMode = 'preview' | 'split'
+
+/** A tab as kept across launches. `draft` is the unsaved text, or null when the tab matches disk. */
+export interface SessionTab {
+  path: string
+  name: string
+  draft: string | null
+}
+
+export interface WindowSession {
+  tabs: SessionTab[]
+  active: string | null
+  view: ViewMode
+}
+
+/** What a window starts from: its saved tabs, then files opened from Finder while it loaded. */
+export interface RestoredWindow {
+  tabs: Array<{ document: Document; draft: string | null }>
+  active: string | null
+  view: ViewMode | null
+  opened: Document[]
+}

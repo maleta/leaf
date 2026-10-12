@@ -4,7 +4,7 @@ import AppIcon from './AppIcon.vue'
 import type { DirEntry, DirListing } from '../../../shared/types'
 
 const props = defineProps<{ dir: string | null; activePath: string | null }>()
-const emit = defineEmits<{ open: [path: string] }>()
+const emit = defineEmits<{ open: [path: string]; navigate: [dir: string] }>()
 
 const listing = ref<DirListing | null>(null)
 const error = ref('')
@@ -16,6 +16,7 @@ async function load(target: string | null): Promise<void> {
   try {
     listing.value = await window.mdPreview.listDirectory(target ?? undefined)
     cwd.value = listing.value.path
+    emit('navigate', cwd.value)
     error.value = ''
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)

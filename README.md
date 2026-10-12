@@ -71,7 +71,7 @@ To uninstall: delete the app, and `~/Library/Application Support/Leaf`
 | Reload from disk | `⌘R` |
 | Settings | `⌘,` |
 | Text size | `⌘+` / `⌘-` / `⌘0` |
-| New window | `⌘N` |
+| New file / window | `⌘N` / `⇧⌘N` |
 
 Besides Markdown, Leaf shows plain-text and data files (`.txt`, `.text`, `.log`,
 `.json`, `.jsonl`, `.yml`, `.yaml`, `.toml`, `.xml`, `.ini`, `.conf` and `.csv`)
@@ -86,6 +86,15 @@ is shown as highlighted text with the error on top.
 
 Opening a file that is already open in a tab switches to that tab. The tab bar
 appears once a window holds two files.
+
+`⌘N` opens an empty tab in the split editor; the first `⌘S` asks where to save
+it, starting in the folder the file tree shows.
+
+Leaf remembers its windows. Quitting, or closing the last window, keeps every tab,
+including unsaved text and untitled files, and the next launch brings them back
+as they were, so quitting never asks about unsaved changes. Closing one of several
+windows still asks, since that window is gone for good. A file double-clicked in
+Finder opens in a new tab beside the restored ones, in the rendered view.
 
 ### File tree
 

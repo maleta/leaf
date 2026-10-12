@@ -12,9 +12,18 @@ import { useSettings, type ViewMode } from './composables/useSettings'
 import { useTypewriter } from './composables/useTypewriter'
 import { useSyncScroll } from './composables/useSyncScroll'
 import { useScrollMemory } from './composables/useScrollMemory'
-import { isOpenable, textLanguage, type Document, type MenuCommand } from '../../shared/types'
+import {
+  isOpenable,
+  isUntitled,
+  textLanguage,
+  type Document,
+  type MenuCommand,
+  type WindowSession
+} from '../../shared/types'
 
 const settings = useSettings()
+/** The folder the file tree last showed, kept after the tree is closed. */
+const treeFolder = ref<string | null>(null)
 const {
   tabs,
   path,
@@ -25,6 +34,7 @@ const {
   hasTab,
   isTabDirty,
   open,
+  create,
   activate,
   close,
   applyExternal,
@@ -32,7 +42,7 @@ const {
   save,
   saveAs,
   reload
-} = useDocument()
+} = useDocument(() => treeFolder.value)
 
 const view = ref<ViewMode>(settings.defaultView)
 const settingsOpen = ref(false)
@@ -91,7 +101,7 @@ function onPreviewReady(element: HTMLElement): void {
 }
 
 const documentFolder = computed(() =>
-  path.value ? path.value.slice(0, path.value.lastIndexOf('/')) : null
+  path.value && !isUntitled(path.value) ? path.value.slice(0, path.value.lastIndexOf('/')) : null
 )
 
 /** The tree swaps the active tab's file; replacing it would drop unsaved edits, so ask first. */
@@ -103,17 +113,33 @@ async function openFromTree(filePath: string): Promise<void> {
 }
 
 const openDialog = (): void => void window.mdPreview.openDialog()
-const reveal = (): void => void (path.value && window.mdPreview.reveal(path.value))
+const reveal = (): void =>
+  void (path.value && !isUntitled(path.value) && window.mdPreview.reveal(path.value))
 
-function receive(document: Document, placement: 'tab' | 'replace' = 'tab'): void {
+const editor = ref<InstanceType<typeof EditorPane> | null>(null)
+
+/** A new file is for writing, so it opens in the split view with the cursor in the editor. */
+function newFile(): void {
+  scroll.remember(path.value)
+  typewriter.skip()
+  create()
+  view.value = 'split'
+  void nextTick(() => editor.value?.focus())
+}
+
+function receive(
+  document: Document,
+  placement: 'tab' | 'replace' = 'tab',
+  draft: string | null = null
+): void {
   if (hasTab(document.path)) return showTab(document.path)
   const isFirstDocument = path.value === null
   scroll.remember(path.value)
-  open(document, placement)
+  open(document, placement, draft)
   // Only a window's first document adopts the default layout; picking another
   // file afterwards keeps whatever the user is working in.
   if (isFirstDocument) view.value = settings.defaultView
-  typewriterSource.value = document.content
+  typewriterSource.value = draft ?? document.content
   // A typewriter run has to start from the top to be worth watching.
   const willType = settings.renderMode === 'typing' && view.value === 'preview'
   void nextTick(() => scroll.restore(document.path, willType))
@@ -147,6 +173,12 @@ function cycleTab(step: number): void {
   showTab(tabs.value[(index + step + count) % count].path)
 }
 
+/** A file opened from Finder is there to be read, so it shows rendered. */
+function receiveOpened({ document, preview }: { document: Document; preview: boolean }): void {
+  receive(document)
+  if (preview && view.value !== 'preview') toggleView()
+}
+
 function toggleView(): void {
   const current = path.value
   // Reflowing into a narrower pane moves the text, so re-anchor afterwards.
@@ -171,6 +203,7 @@ function adjustFont(delta: number): void {
 }
 
 const COMMANDS: Record<MenuCommand, () => void> = {
+  'new-file': newFile,
   open: openDialog,
   save: () => void save(),
   'save-as': () => void saveAs(),
@@ -202,6 +235,31 @@ function onClick(event: MouseEvent): void {
   void window.mdPreview.openExternal(href)
 }
 
+/** The window as it should come back on the next launch, unsaved text included. */
+const session = (): WindowSession => ({
+  tabs: tabs.value.map((tab) => ({
+    path: tab.path,
+    name: tab.name,
+    draft: isUntitled(tab.path) || isTabDirty(tab) ? tab.draft : null
+  })),
+  active: path.value,
+  view: view.value
+})
+
+// Until the saved tabs are back, this window's state would overwrite them with nothing.
+let restored = false
+let sessionTimer: ReturnType<typeof setTimeout> | undefined
+
+function flushSession(): void {
+  clearTimeout(sessionTimer)
+  if (restored) window.mdPreview.saveSession(session())
+}
+
+watch(session, () => {
+  clearTimeout(sessionTimer)
+  sessionTimer = setTimeout(flushSession, 300)
+})
+
 // Typing out a document the user has started editing is only in the way.
 watch(draft, () => isTyping.value && typewriter.skip())
 
@@ -217,14 +275,19 @@ onMounted(() => {
   const onScheme = (event: MediaQueryListEvent): boolean => (systemDark.value = event.matches)
   media.addEventListener('change', onScheme)
 
-  // The window may already hold files (a reload, or the renderer restarting).
-  void window.mdPreview.restore().then(({ documents, active }) => {
-    documents.forEach((document) => receive(document))
-    if (active) showTab(active)
+  void window.mdPreview.restore().then((saved) => {
+    saved.tabs.forEach(({ document, draft }) => receive(document, 'tab', draft))
+    if (saved.view && saved.view !== view.value) toggleView()
+    if (saved.active) showTab(saved.active)
+    saved.opened.forEach((document) => receiveOpened({ document, preview: true }))
+    restored = true
   })
+  // Keystrokes still inside the debounce when the window closes.
+  window.addEventListener('beforeunload', flushSession)
 
   disposers = [
-    window.mdPreview.onOpened(receive),
+    window.mdPreview.onOpened(receiveOpened),
+    () => window.removeEventListener('beforeunload', flushSession),
     window.mdPreview.onExternalChange(applyExternal),
     window.mdPreview.onMenuCommand((command) => COMMANDS[command]?.()),
     () => media.removeEventListener('change', onScheme)
@@ -281,11 +344,13 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
         :dir="documentFolder"
         :active-path="path"
         @open="openFromTree"
+        @navigate="treeFolder = $event"
       />
 
       <div v-if="path !== null" class="panes" :data-view="view">
         <EditorPane
           v-if="view === 'split'"
+          ref="editor"
           v-model="draft"
           class="pane editor-pane"
           :file-name="name"
@@ -304,7 +369,7 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
           @ready="onPreviewReady"
         />
       </div>
-      <EmptyState v-else @open="openDialog" />
+      <EmptyState v-else @open="openDialog" @new-file="newFile" />
 
       <SettingsPanel v-if="settingsOpen" :settings="settings" @close="settingsOpen = false" />
     </main>

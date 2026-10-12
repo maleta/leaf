@@ -28,7 +28,8 @@ export function buildMenu(handlers: {
     {
       label: 'File',
       submenu: [
-        { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => handlers.newWindow() },
+        { label: 'New File', accelerator: 'CmdOrCtrl+N', click: send('new-file') },
+        { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => handlers.newWindow() },
         { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: () => handlers.openDialog() },
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
