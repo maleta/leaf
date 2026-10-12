@@ -10,7 +10,15 @@ import {
   type Document
 } from './file-service.js'
 import { buildMenu } from './menu.js'
-import { isOpenable, OPENABLE_EXTENSIONS } from '../shared/types.js'
+import { loadSession, saveSession } from './session.js'
+import {
+  isOpenable,
+  isUntitled,
+  OPENABLE_EXTENSIONS,
+  type RestoredWindow,
+  type SessionTab,
+  type WindowSession
+} from '../shared/types.js'
 
 const bundleDir = fileURLToPath(new URL('.', import.meta.url))
 
@@ -21,15 +29,22 @@ interface WindowState {
   watchers: Map<string, () => void>
   /** Some tab holds unsaved edits. */
   edited: boolean
+  /** The renderer has asked for its saved tabs; files opened before that wait in `queued`. */
+  restored: boolean
+  queued: string[]
 }
 
 const windows = new Map<number, WindowState>()
+/** Every window's tabs and unsaved text as its renderer last reported them, written to disk. */
+const sessions = new Map<number, WindowSession>()
+let quitting = false
+let persistTimer: NodeJS.Timeout | undefined
 let lastFocusedId: number | undefined
 /** Files requested by Finder before the app finished starting. */
 const pendingFiles: string[] = []
 let ready = false
 
-function stateFor(event: Electron.IpcMainInvokeEvent): {
+function stateFor(event: { sender: Electron.WebContents }): {
   window: BrowserWindow | null
   state: WindowState | undefined
 } {
@@ -37,7 +52,34 @@ function stateFor(event: Electron.IpcMainInvokeEvent): {
   return { window, state: window ? windows.get(window.id) : undefined }
 }
 
-function createWindow(filePath?: string): BrowserWindow {
+function flushSession(): void {
+  clearTimeout(persistTimer)
+  try {
+    saveSession([...sessions.values()])
+  } catch (error) {
+    console.error('Could not save the session', error)
+  }
+}
+
+function persistSession(): void {
+  clearTimeout(persistTimer)
+  persistTimer = setTimeout(flushSession, 300)
+}
+
+/** Brings back the given windows, or one empty window when there are none. */
+function reopen(saved: WindowSession[]): void {
+  sessions.clear()
+  if (!saved.length) createWindow()
+  saved.forEach((session) => createWindow(session))
+}
+
+/** A new window, unless every window was closed, in which case the last ones come back. */
+function newWindow(): void {
+  if (windows.size) createWindow()
+  else reopen([...sessions.values()])
+}
+
+function createWindow(session?: WindowSession): BrowserWindow {
   const window = new BrowserWindow({
     width: 1180,
     height: 820,
@@ -56,12 +98,20 @@ function createWindow(filePath?: string): BrowserWindow {
     }
   })
 
-  windows.set(window.id, { tabs: [], watchers: new Map(), edited: false })
+  windows.set(window.id, {
+    tabs: [],
+    watchers: new Map(),
+    edited: false,
+    restored: false,
+    queued: []
+  })
+  if (session) sessions.set(window.id, session)
 
   window.on('ready-to-show', () => window.show())
   window.on('focus', () => (lastFocusedId = window.id))
   window.on('close', (event) => {
-    if (!windows.get(window.id)?.edited) return
+    // Quitting or closing the last window keeps its unsaved text for the next launch.
+    if (quitting || windows.size === 1 || !windows.get(window.id)?.edited) return
     const response = dialog.showMessageBoxSync(window, {
       type: 'warning',
       buttons: ['Discard Changes', 'Cancel'],
@@ -74,6 +124,9 @@ function createWindow(filePath?: string): BrowserWindow {
   window.on('closed', () => {
     windows.get(window.id)?.watchers.forEach((unwatch) => unwatch())
     windows.delete(window.id)
+    if (quitting || !windows.size) return
+    sessions.delete(window.id)
+    persistSession()
   })
 
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -87,25 +140,49 @@ function createWindow(filePath?: string): BrowserWindow {
     window.loadFile(join(bundleDir, '../renderer/index.html'))
   }
 
-  if (filePath) void openInWindow(window, filePath)
-
   return window
 }
 
-/** Hands a file to the window's renderer, which shows it in a new tab or focuses the tab holding it. */
-async function openInWindow(window: BrowserWindow, filePath: string): Promise<void> {
+function showOpenError(window: BrowserWindow | null, filePath: string, error: unknown): void {
+  const options: Electron.MessageBoxOptions = {
+    type: 'error',
+    message: `Could not open ${basename(filePath)}`,
+    detail: error instanceof Error ? error.message : String(error)
+  }
+  if (window) void dialog.showMessageBox(window, options)
+  else void dialog.showMessageBox(options)
+}
+
+/**
+ * Hands a file to the window's renderer, which shows it in a new tab or focuses the tab holding it.
+ * `preview` switches the window to the rendered view.
+ */
+async function openInWindow(window: BrowserWindow, filePath: string, preview: boolean): Promise<void> {
+  const state = windows.get(window.id)
+  // Sent now, it would land before the saved tabs and lose the active tab to them.
+  if (state && !state.restored) {
+    state.queued.push(filePath)
+    return
+  }
   try {
     const document = await readDocument(filePath)
-    const send = (): void => window.webContents.send('doc:opened', document)
+    const send = (): void => window.webContents.send('doc:opened', { document, preview })
     // Anything sent before the renderer has loaded is dropped.
     if (window.webContents.isLoading()) window.webContents.once('did-finish-load', send)
     else send()
   } catch (error) {
-    dialog.showMessageBox(window, {
-      type: 'error',
-      message: `Could not open ${basename(filePath)}`,
-      detail: error instanceof Error ? error.message : String(error)
-    })
+    showOpenError(window, filePath, error)
+  }
+}
+
+/** A saved tab with its file as it is on disk now, or null when the file is gone and nothing was unsaved. */
+async function restoreTab(tab: SessionTab): Promise<RestoredWindow['tabs'][number] | null> {
+  const blank = { path: tab.path, name: tab.name, content: '' }
+  if (isUntitled(tab.path)) return { document: blank, draft: tab.draft ?? '' }
+  try {
+    return { document: await readDocument(tab.path), draft: tab.draft }
+  } catch {
+    return tab.draft === null ? null : { document: blank, draft: tab.draft }
   }
 }
 
@@ -146,7 +223,8 @@ function targetWindow(preferred?: BrowserWindow): BrowserWindow | undefined {
   return all.find((window) => window.id === lastFocusedId) ?? all[0]
 }
 
-function handleFile(filePath: string, preferred?: BrowserWindow): void {
+/** `preview` is set for files opened from Finder, which are there to be read. */
+function handleFile(filePath: string, preferred?: BrowserWindow, preview = false): void {
   if (!ready) {
     pendingFiles.push(filePath)
     return
@@ -156,11 +234,11 @@ function handleFile(filePath: string, preferred?: BrowserWindow): void {
       windows.get(candidate.id)?.tabs.includes(filePath)
     ) ?? targetWindow(preferred)
   if (!window) {
-    createWindow(filePath)
+    void openInWindow(createWindow(), filePath, preview)
     return
   }
   window.focus()
-  void openInWindow(window, filePath)
+  void openInWindow(window, filePath, preview)
 }
 
 async function showOpenDialog(window?: BrowserWindow): Promise<void> {
@@ -189,14 +267,17 @@ function filesFromArgv(argv: string[]): string[] {
 // Must be registered before `ready`, otherwise Finder launches are dropped.
 app.on('open-file', (event, filePath) => {
   event.preventDefault()
-  handleFile(filePath)
+  handleFile(filePath, undefined, true)
 })
 
 app.on('second-instance', (_event, argv) => {
   const files = filesFromArgv(argv)
-  if (files.length) files.forEach((file) => handleFile(file))
-  else createWindow()
+  if (files.length) files.forEach((file) => handleFile(file, undefined, true))
+  else newWindow()
 })
+
+app.on('before-quit', () => (quitting = true))
+app.on('will-quit', flushSession)
 
 if (!app.requestSingleInstanceLock()) app.quit()
 
@@ -204,7 +285,7 @@ app.whenReady().then(() => {
   registerIpc()
   buildMenu({
     openDialog: showOpenDialog,
-    newWindow: () => createWindow(),
+    newWindow,
     send: (command) => BrowserWindow.getFocusedWindow()?.webContents.send('menu:command', command)
   })
 
@@ -212,11 +293,11 @@ app.whenReady().then(() => {
   const startupFiles = [...pendingFiles, ...filesFromArgv(process.argv)]
   pendingFiles.length = 0
 
-  if (startupFiles.length) startupFiles.forEach((file) => handleFile(file))
-  else createWindow()
+  reopen(loadSession())
+  startupFiles.forEach((file) => handleFile(file, undefined, true))
 
   app.on('activate', () => {
-    if (!BrowserWindow.getAllWindows().length) createWindow()
+    if (!windows.size) newWindow()
   })
 })
 
@@ -232,16 +313,35 @@ function registerIpc(): void {
 
   ipcMain.handle('doc:read', (_event, filePath: string) => readDocument(filePath))
 
-  /** What the window held before its renderer reloaded, so the tabs come back. */
-  ipcMain.handle('win:restore', async (event) => {
-    const { state } = stateFor(event)
-    const documents = await Promise.all(
-      (state?.tabs ?? []).map((path) => readDocument(path).catch(() => null))
+  /** The window's saved tabs, from the last launch or from before its renderer reloaded. */
+  ipcMain.handle('win:restore', async (event): Promise<RestoredWindow> => {
+    const { window, state } = stateFor(event)
+    const session = window ? sessions.get(window.id) : undefined
+    const queued = state?.queued.splice(0) ?? []
+    if (state) state.restored = true
+
+    const tabs = await Promise.all((session?.tabs ?? []).map(restoreTab))
+    const opened = await Promise.all(
+      queued.map((path) =>
+        readDocument(path).catch((error: unknown) => {
+          showOpenError(window, path, error)
+          return null
+        })
+      )
     )
     return {
-      documents: documents.filter((document): document is Document => document !== null),
-      active: state?.active ?? null
+      tabs: tabs.filter((tab) => tab !== null),
+      active: session?.active ?? null,
+      view: session?.view ?? null,
+      opened: opened.filter((document): document is Document => document !== null)
     }
+  })
+
+  ipcMain.on('win:session', (event, session: WindowSession) => {
+    const { window } = stateFor(event)
+    if (!window) return
+    sessions.set(window.id, session)
+    persistSession()
   })
 
   ipcMain.handle('win:sync-tabs', (event, tabs: string[], active: string | null) => {

@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.vue'
 
-const emit = defineEmits<{ open: [] }>()
+const emit = defineEmits<{ open: []; 'new-file': [] }>()
 </script>
 
 <template>
   <div class="empty">
     <AppIcon name="file" class="glyph" />
     <p class="lead">Drop a Markdown file here</p>
-    <p class="sub">or press <kbd>⌘O</kbd> to choose one</p>
-    <button class="cta" @click="emit('open')">Open File…</button>
+    <p class="sub">or press <kbd>⌘O</kbd> to choose one, <kbd>⌘N</kbd> to start a new one</p>
+    <div class="actions">
+      <button class="cta" @click="emit('open')">Open File…</button>
+      <button class="cta" @click="emit('new-file')">New File</button>
+    </div>
   </div>
 </template>
 
@@ -62,5 +65,9 @@ kbd {
   color: #fff;
   font-size: 12.5px;
   cursor: default;
+}
+.actions {
+  display: flex;
+  gap: 8px;
 }
 </style>

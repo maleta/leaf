@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { DirListing, Document, MenuCommand } from '../shared/types'
+import type {
+  DirListing,
+  Document,
+  MenuCommand,
+  RestoredWindow,
+  WindowSession
+} from '../shared/types'
 
 function subscribe<T>(channel: string, handler: (payload: T) => void): () => void {
   const listener = (_event: IpcRendererEvent, payload: T): void => handler(payload)
@@ -10,8 +16,8 @@ function subscribe<T>(channel: string, handler: (payload: T) => void): () => voi
 const api = {
   openDialog: (): Promise<void> => ipcRenderer.invoke('doc:open-dialog'),
   read: (filePath: string): Promise<Document> => ipcRenderer.invoke('doc:read', filePath),
-  restore: (): Promise<{ documents: Document[]; active: string | null }> =>
-    ipcRenderer.invoke('win:restore'),
+  restore: (): Promise<RestoredWindow> => ipcRenderer.invoke('win:restore'),
+  saveSession: (session: WindowSession): void => ipcRenderer.send('win:session', session),
   syncTabs: (tabs: string[], active: string | null): Promise<void> =>
     ipcRenderer.invoke('win:sync-tabs', tabs, active),
   save: (filePath: string, content: string): Promise<string | null> =>
@@ -27,7 +33,8 @@ const api = {
   /** Electron no longer exposes File.path in the renderer. */
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
 
-  onOpened: (handler: (document: Document) => void) => subscribe('doc:opened', handler),
+  onOpened: (handler: (opened: { document: Document; preview: boolean }) => void) =>
+    subscribe('doc:opened', handler),
   onExternalChange: (handler: (document: Document) => void) =>
     subscribe('doc:external-change', handler),
   onMenuCommand: (handler: (command: MenuCommand) => void) => subscribe('menu:command', handler)

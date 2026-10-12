@@ -1,8 +1,9 @@
 import { reactive, watch } from 'vue'
+import type { ViewMode } from '../../../shared/types'
 
+export type { ViewMode }
 export type RenderMode = 'instant' | 'typing'
 export type ThemePreference = 'system' | 'light' | 'dark'
-export type ViewMode = 'preview' | 'split'
 
 export interface Settings {
   /** How a freshly opened document appears: all at once, or typed out. */

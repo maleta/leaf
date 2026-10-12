@@ -1,5 +1,5 @@
 import { computed, ref, watch, type ComputedRef, type Ref, type WritableComputedRef } from 'vue'
-import type { Document } from '../../../shared/types'
+import { isUntitled, UNTITLED, type Document } from '../../../shared/types'
 
 export interface Tab {
   path: string
@@ -20,8 +20,13 @@ export interface DocumentStore {
   conflict: ComputedRef<Document | null>
   hasTab: (path: string) => boolean
   isTabDirty: (tab: Tab) => boolean
-  /** Focuses the document's tab if it is open, else adds a tab or replaces the active one. */
-  open: (document: Document, placement: 'tab' | 'replace') => void
+  /**
+   * Focuses the document's tab if it is open, else adds a tab or replaces the active one.
+   * `draft` is unsaved text to show instead of the file's content.
+   */
+  open: (document: Document, placement: 'tab' | 'replace', draft?: string | null) => void
+  /** Adds an empty, unsaved tab after the active one. */
+  create: () => void
   activate: (path: string) => void
   close: (path: string) => void
   applyExternal: (document: Document) => void
@@ -31,7 +36,8 @@ export interface DocumentStore {
   reload: () => Promise<void>
 }
 
-export function useDocument(): DocumentStore {
+/** `newFileFolder` is where the save dialog starts for a file that has never been saved. */
+export function useDocument(newFileFolder: () => string | null): DocumentStore {
   const tabs = ref<Tab[]>([])
   const activePath = ref<string | null>(null)
 
@@ -53,27 +59,41 @@ export function useDocument(): DocumentStore {
   watch(anyDirty, (dirty) => void window.mdPreview.setEdited(dirty))
   watch(
     () => [tabs.value.map((tab) => tab.path), activePath.value] as const,
-    ([paths, current]) => void window.mdPreview.syncTabs([...paths], current)
+    ([paths, current]) =>
+      void window.mdPreview.syncTabs(
+        paths.filter((tabPath) => !isUntitled(tabPath)),
+        current && !isUntitled(current) ? current : null
+      )
   )
 
   const find = (path: string): Tab | undefined => tabs.value.find((tab) => tab.path === path)
   const hasTab = (path: string): boolean => find(path) !== undefined
 
-  const fresh = (document: Document): Tab => ({
+  const fresh = (document: Document, draft: string | null): Tab => ({
     path: document.path,
     name: document.name,
     onDisk: document.content,
-    draft: document.content,
+    draft: draft ?? document.content,
     conflict: null
   })
 
-  const open = (document: Document, placement: 'tab' | 'replace'): void => {
+  const open = (document: Document, placement: 'tab' | 'replace', draft: string | null = null): void => {
     if (!hasTab(document.path)) {
-      const index = tabs.value.findIndex((tab) => tab.path === activePath.value)
-      if (placement === 'replace' && index >= 0) tabs.value.splice(index, 1, fresh(document))
-      else tabs.value.splice(index + 1, 0, fresh(document))
+      const tab = fresh(document, draft)
+      const index = tabs.value.findIndex((other) => other.path === activePath.value)
+      if (placement === 'replace' && index >= 0) tabs.value.splice(index, 1, tab)
+      else tabs.value.splice(index + 1, 0, tab)
     }
     activePath.value = document.path
+  }
+
+  /** Numbered past every open untitled tab, including ones restored from the last launch. */
+  const create = (): void => {
+    const numbers = tabs.value
+      .filter((tab) => isUntitled(tab.path))
+      .map((tab) => Number(tab.path.slice(UNTITLED.length)) || 0)
+    const next = Math.max(0, ...numbers) + 1
+    open({ path: `${UNTITLED}${next}`, name: 'Untitled', content: '' }, 'tab')
   }
 
   const activate = (path: string): void => {
@@ -117,6 +137,7 @@ export function useDocument(): DocumentStore {
   const save = async (): Promise<void> => {
     const tab = active.value
     if (!tab) return
+    if (isUntitled(tab.path)) return saveAs()
     const content = tab.draft
     const saved = await window.mdPreview.save(tab.path, content)
     if (saved) tab.onDisk = content
@@ -126,7 +147,9 @@ export function useDocument(): DocumentStore {
     const tab = active.value
     if (!tab) return
     const content = tab.draft
-    const saved = await window.mdPreview.saveAs(tab.path, content)
+    const folder = newFileFolder()
+    const defaultPath = isUntitled(tab.path) ? folder && `${folder}/Untitled.md` : tab.path
+    const saved = await window.mdPreview.saveAs(defaultPath, content)
     if (!saved) return
     // The file under that name was just overwritten, so a tab still showing it is stale.
     if (saved !== tab.path) tabs.value = tabs.value.filter((other) => other.path !== saved)
@@ -136,7 +159,7 @@ export function useDocument(): DocumentStore {
 
   const reload = async (): Promise<void> => {
     const tab = active.value
-    if (tab) replaceContent(tab, await window.mdPreview.read(tab.path))
+    if (tab && !isUntitled(tab.path)) replaceContent(tab, await window.mdPreview.read(tab.path))
   }
 
   return {
@@ -149,6 +172,7 @@ export function useDocument(): DocumentStore {
     hasTab,
     isTabDirty,
     open,
+    create,
     activate,
     close,
     applyExternal,
