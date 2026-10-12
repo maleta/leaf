@@ -42,14 +42,21 @@ The DMG is 127 MB and the installed app 310 MB: the Electron runtime baseline
 plus 23 MB of app, most of it shiki's language grammars. That is what rendering
 code, math and diagrams with nothing fetched at runtime costs.
 
-The build is neither signed nor notarised. A locally built app carries no
+The build is ad-hoc signed but not notarised. A locally built app carries no
 `com.apple.quarantine` flag, so it launches with no Gatekeeper prompt. A
 downloaded DMG is quarantined: on macOS 13 and 14 the first launch needs
 right-click → **Open**, and from macOS 15 on that bypass is gone, so it takes
 System Settings → Privacy & Security → **Open Anyway**.
 
+Releases up to v0.2.0 carry a broken signature, which macOS reports as
+"Leaf is damaged and can't be opened". Clear the quarantine flag to run one:
+
+```bash
+xattr -cr /Applications/Leaf.app
+```
+
 To uninstall: delete the app, and `~/Library/Application Support/Leaf`
-(window state and settings).
+(window state, settings, and the saved session with any unsaved text).
 
 ## Using it
 
@@ -145,7 +152,7 @@ git push --follow-tags
 
 The tag runs electron-builder on a macOS runner and attaches the DMG to a
 GitHub Release as a draft, which has to be published by hand. The asset is
-neither signed nor notarised.
+ad-hoc signed, not notarised.
 
 ### Layout
 
