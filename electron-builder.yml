@@ -24,7 +24,8 @@ mac:
     - target: dmg
       arch: [arm64]
   darkModeSupport: true
-  identity: null
+  identity: "-"
+  hardenedRuntime: false
 dmg:
   artifactName: ${productName}-${version}-${arch}.${ext}
 publish:
