@@ -1,4 +1,12 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  session as chromiumSession,
+  shell
+} from 'electron'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { join, basename, dirname } from 'node:path'
@@ -10,6 +18,7 @@ import {
   type Document
 } from './file-service.js'
 import { buildMenu } from './menu.js'
+import { blockNetwork, disableNameResolution } from './offline.js'
 import { loadSession, saveSession } from './session.js'
 import {
   isOpenable,
@@ -264,6 +273,9 @@ function filesFromArgv(argv: string[]): string[] {
     .filter(isOpenable)
 }
 
+disableNameResolution()
+app.on('session-created', blockNetwork)
+
 // Must be registered before `ready`, otherwise Finder launches are dropped.
 app.on('open-file', (event, filePath) => {
   event.preventDefault()
@@ -282,6 +294,7 @@ app.on('will-quit', flushSession)
 if (!app.requestSingleInstanceLock()) app.quit()
 
 app.whenReady().then(() => {
+  blockNetwork(chromiumSession.defaultSession)
   registerIpc()
   buildMenu({
     openDialog: showOpenDialog,
