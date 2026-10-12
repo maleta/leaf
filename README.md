@@ -8,6 +8,11 @@ the same engine that drives streaming LLM output also drives the typewriter mode
 Syntax highlighting (shiki), math (KaTeX) and diagrams (mermaid) are bundled
 into the app, so nothing is fetched from a CDN and everything works offline.
 
+Leaf never connects to the network. Chromium inside the app resolves no host
+names and every request that would leave the machine is cancelled, so there are
+no update checks, no telemetry, and remote images in a document are not loaded.
+Links you click still open in your browser.
+
 ![Leaf showing a JSON tree, JSONL records, a Markdown page and the split editor](docs/demo.gif)
 
 ## Install
