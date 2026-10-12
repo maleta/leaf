@@ -4,7 +4,7 @@ import type { Tab } from '../composables/useDocument'
 
 defineProps<{ tabs: Tab[]; activePath: string | null; isDirty: (tab: Tab) => boolean }>()
 
-const emit = defineEmits<{ activate: [path: string]; close: [path: string] }>()
+const emit = defineEmits<{ activate: [path: string]; close: [path: string]; 'new-file': [] }>()
 </script>
 
 <template>
@@ -30,6 +30,9 @@ const emit = defineEmits<{ activate: [path: string]; close: [path: string] }>()
         <AppIcon name="close" />
       </button>
     </div>
+    <button class="new" aria-label="New file" title="New File (⌘N)" @click="emit('new-file')">
+      <AppIcon name="plus" />
+    </button>
   </nav>
 </template>
 
@@ -111,5 +114,26 @@ const emit = defineEmits<{ activate: [path: string]; close: [path: string] }>()
 
 .close:hover {
   background: var(--active);
+}
+.new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.new svg {
+  width: 13px;
+  height: 13px;
+}
+
+.new:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 </style>

@@ -77,7 +77,7 @@ export function isUntitled(path: string): boolean {
   return path.startsWith(UNTITLED)
 }
 
-export type ViewMode = 'preview' | 'split'
+export type ViewMode = 'preview' | 'split' | 'editor'
 
 /** A tab as kept across launches. `draft` is the unsaved text, or null when the tab matches disk. */
 export interface SessionTab {
