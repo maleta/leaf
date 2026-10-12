@@ -14,7 +14,6 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
-  open: []
   'toggle-tree': []
   reveal: []
   'toggle-view': []
@@ -39,9 +38,6 @@ const emit = defineEmits<{
         @click="emit('toggle-tree')"
       >
         <AppIcon name="tree" />
-      </button>
-      <button class="icon-button" data-tip="Open…  ⌘O" aria-label="Open file" @click="emit('open')">
-        <AppIcon name="folder" />
       </button>
       <button
         v-if="hasFile && canReplay"

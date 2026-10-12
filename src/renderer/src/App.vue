@@ -12,6 +12,7 @@ import { useSettings, type ViewMode } from './composables/useSettings'
 import { useTypewriter } from './composables/useTypewriter'
 import { useSyncScroll } from './composables/useSyncScroll'
 import { useScrollMemory } from './composables/useScrollMemory'
+import { useSplitWidths } from './composables/useSplitWidths'
 import {
   isOpenable,
   isUntitled,
@@ -45,6 +46,10 @@ const {
 } = useDocument(() => treeFolder.value)
 
 const view = ref<ViewMode>(settings.defaultView)
+/** The single-pane view that toggling the split returns to. */
+const soloView = ref<Exclude<ViewMode, 'split'>>('preview')
+const splitWidths = useSplitWidths()
+const editorShare = computed(() => splitWidths.share(path.value))
 const settingsOpen = ref(false)
 const treeOpen = ref(false)
 const dragging = ref(false)
@@ -118,12 +123,14 @@ const reveal = (): void =>
 
 const editor = ref<InstanceType<typeof EditorPane> | null>(null)
 
-/** A new file is for writing, so it opens in the split view with the cursor in the editor. */
+/** A new file is for writing, so it opens in the editor alone with the cursor in it. */
 function newFile(): void {
   scroll.remember(path.value)
   typewriter.skip()
   create()
-  view.value = 'split'
+  // A closed untitled tab's number can come back; its width must not.
+  if (path.value) splitWidths.forget(path.value)
+  setView('editor')
   void nextTick(() => editor.value?.focus())
 }
 
@@ -176,24 +183,61 @@ function cycleTab(step: number): void {
 /** A file opened from Finder is there to be read, so it shows rendered. */
 function receiveOpened({ document, preview }: { document: Document; preview: boolean }): void {
   receive(document)
-  if (preview && view.value !== 'preview') toggleView()
+  if (preview) setView('preview')
 }
 
-function toggleView(): void {
+function setView(next: ViewMode): void {
+  if (next === view.value) return
   const current = path.value
   // Reflowing into a narrower pane moves the text, so re-anchor afterwards.
   scroll.remember(current)
-  view.value = view.value === 'split' ? 'preview' : 'split'
-  if (view.value === 'split') typewriter.skip()
-  else {
+  view.value = next
+  if (next !== 'split') soloView.value = next
+  if (next !== 'preview') typewriter.skip()
+  if (next === 'preview') {
     editorPane.value = null
     registerEditor(null)
+  }
+  if (next === 'editor') {
+    previewPane.value = null
+    registerPreview(null)
   }
   if (current) void nextTick(() => scroll.restore(current))
 }
 
+const toggleView = (): void => setView(view.value === 'split' ? soloView.value : 'split')
+
+/** Drags the line between editor and preview; the width is kept per file. */
+function startResize(event: PointerEvent): void {
+  const handle = event.currentTarget as HTMLElement
+  const panes = handle.parentElement
+  const target = path.value
+  if (!panes || !target) return
+  event.preventDefault()
+  handle.setPointerCapture(event.pointerId)
+  const bounds = panes.getBoundingClientRect()
+  const move = (moved: PointerEvent): void =>
+    splitWidths.set(target, (moved.clientX - bounds.left) / bounds.width)
+  const end = (): void => {
+    handle.removeEventListener('pointermove', move)
+    handle.removeEventListener('pointerup', end)
+    handle.removeEventListener('pointercancel', end)
+    splitWidths.save()
+  }
+  handle.addEventListener('pointermove', move)
+  handle.addEventListener('pointerup', end)
+  handle.addEventListener('pointercancel', end)
+}
+
+/** Saving an untitled file gives it a path, and its split width goes along. */
+async function saveKeepingWidth(write: () => Promise<void>): Promise<void> {
+  const before = path.value
+  await write()
+  if (before && path.value && before !== path.value) splitWidths.move(before, path.value)
+}
+
 function replay(): void {
-  view.value = 'preview'
+  setView('preview')
   typewriterSource.value = draft.value
   typewriter.restart()
 }
@@ -205,8 +249,8 @@ function adjustFont(delta: number): void {
 const COMMANDS: Record<MenuCommand, () => void> = {
   'new-file': newFile,
   open: openDialog,
-  save: () => void save(),
-  'save-as': () => void saveAs(),
+  save: () => void saveKeepingWidth(save),
+  'save-as': () => void saveKeepingWidth(saveAs),
   'toggle-split': toggleView,
   'toggle-settings': () => (settingsOpen.value = !settingsOpen.value),
   'toggle-tree': () => (treeOpen.value = !treeOpen.value),
@@ -277,7 +321,7 @@ onMounted(() => {
 
   void window.mdPreview.restore().then((saved) => {
     saved.tabs.forEach(({ document, draft }) => receive(document, 'tab', draft))
-    if (saved.view && saved.view !== view.value) toggleView()
+    if (saved.view) setView(saved.view)
     if (saved.active) showTab(saved.active)
     saved.opened.forEach((document) => receiveOpened({ document, preview: true }))
     restored = true
@@ -315,7 +359,6 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
       :can-replay="settings.renderMode === 'typing'"
       :settings-open="settingsOpen"
       :tree-open="treeOpen"
-      @open="openDialog"
       @toggle-tree="treeOpen = !treeOpen"
       @reveal="reveal"
       @toggle-view="toggleView"
@@ -324,12 +367,13 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
     />
 
     <TabBar
-      v-if="tabs.length > 1"
+      v-if="tabs.length"
       :tabs="tabs"
       :active-path="path"
       :is-dirty="isTabDirty"
       @activate="showTab"
       @close="closeTab"
+      @new-file="newFile"
     />
 
     <div v-if="conflict" class="banner">
@@ -347,9 +391,14 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
         @navigate="treeFolder = $event"
       />
 
-      <div v-if="path !== null" class="panes" :data-view="view">
+      <div
+        v-if="path !== null"
+        class="panes"
+        :data-view="view"
+        :style="{ '--editor-share': `${editorShare * 100}%` }"
+      >
         <EditorPane
-          v-if="view === 'split'"
+          v-if="view !== 'preview'"
           ref="editor"
           v-model="draft"
           class="pane editor-pane"
@@ -358,7 +407,16 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
           :font-scale="settings.fontScale"
           @ready="onEditorReady"
         />
+        <div
+          v-if="view === 'split'"
+          class="divider"
+          role="separator"
+          aria-orientation="vertical"
+          @pointerdown="startResize"
+          @dblclick="path && splitWidths.forget(path)"
+        />
         <PreviewPane
+          v-if="view !== 'editor'"
           class="pane"
           :content="previewContent"
           :source="draft"
@@ -405,18 +463,29 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
   min-width: 0;
 }
 
-.panes[data-view='split'] .pane {
-  width: 50%;
-  min-width: 0;
-}
-
-.panes[data-view='preview'] .pane {
+.pane {
   flex: 1;
   min-width: 0;
 }
 
-.editor-pane {
-  border-right: 1px solid var(--chrome-border);
+.panes[data-view='split'] .editor-pane {
+  flex: 0 0 var(--editor-share);
+}
+
+.divider {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 1px;
+  background: var(--chrome-border);
+  cursor: col-resize;
+}
+
+/* A wider grip than the visible line. */
+.divider::after {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
 }
 
 .banner {

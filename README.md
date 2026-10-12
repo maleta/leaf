@@ -90,10 +90,15 @@ offers to copy its path (`build.mac.target[0]`). A JSON file that does not parse
 is shown as highlighted text with the error on top.
 
 Opening a file that is already open in a tab switches to that tab. The tab bar
-appears once a window holds two files.
+shows whenever a window holds a file.
 
-`⌘N` opens an empty tab in the split editor; the first `⌘S` asks where to save
-it, starting in the folder the file tree shows.
+`⌘N` (or the `+` at the end of the tab bar) opens an empty tab in the editor
+alone; `⌘E` puts the preview beside it and takes it away again. The first `⌘S`
+asks where to save it, starting in the folder the file tree shows.
+
+The line between editor and preview can be dragged. Each file keeps its own
+width, so the split comes back where you left it; a double-click on the line puts
+it back in the middle.
 
 Leaf remembers its windows. Quitting, or closing the last window, keeps every tab,
 including unsaved text and untitled files, and the next launch brings them back
