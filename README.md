@@ -99,9 +99,9 @@ shows whenever a window holds a file.
 alone; `⌘E` puts the preview beside it and takes it away again. The first `⌘S`
 asks where to save it, starting in the folder the file tree shows.
 
-The line between editor and preview can be dragged. Each file keeps its own
-width, so the split comes back where you left it; a double-click on the line puts
-it back in the middle.
+The line between editor and preview can be dragged, and it settles in the middle
+when it comes close. Each file keeps its own width, so the split comes back where
+you left it; a double-click on the line puts it back in the middle.
 
 Leaf remembers its windows. Quitting, or closing the last window, keeps every tab,
 including unsaved text and untitled files, and the next launch brings them back

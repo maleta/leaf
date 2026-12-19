@@ -89,11 +89,15 @@ const previewPane = ref<HTMLElement | null>(null)
 const editorPane = ref<HTMLElement | null>(null)
 const scroll = useScrollMemory({ preview: previewPane, editor: editorPane })
 
-// Syncing while a position is being restored would just fight the restore.
+const resizing = ref(false)
+
+// Syncing while a position is being restored would just fight the restore, and a resize
+// reflows both panes, each of which keeps its own place.
 const sync = useSyncScroll(
   () =>
     settings.syncScroll &&
     view.value === 'split' &&
+    !resizing.value &&
     !scroll.isRestoring() &&
     !preview.value?.isSettling()
 )
@@ -242,6 +246,9 @@ function closeFind(): void {
   editor.value?.focus()
 }
 
+/** How close to the middle the dragged line gets before it settles there, in pixels. */
+const SNAP = 8
+
 /** Drags the line between editor and preview; the width is kept per file. */
 function startResize(event: PointerEvent): void {
   const handle = event.currentTarget as HTMLElement
@@ -251,9 +258,15 @@ function startResize(event: PointerEvent): void {
   event.preventDefault()
   handle.setPointerCapture(event.pointerId)
   const bounds = panes.getBoundingClientRect()
-  const move = (moved: PointerEvent): void =>
-    splitWidths.set(target, (moved.clientX - bounds.left) / bounds.width)
+  const grip = event.clientX - handle.getBoundingClientRect().left
+  resizing.value = true
+  const move = (moved: PointerEvent): void => {
+    const width = moved.clientX - grip - bounds.left
+    const snapped = Math.abs(width - bounds.width / 2) <= SNAP
+    splitWidths.set(target, snapped ? 0.5 : width / bounds.width)
+  }
   const end = (): void => {
+    resizing.value = false
     handle.removeEventListener('pointermove', move)
     handle.removeEventListener('pointerup', end)
     handle.removeEventListener('pointercancel', end)
@@ -487,6 +500,8 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
         <div
           v-if="view === 'split'"
           class="divider"
+          :data-resizing="resizing"
+          :data-centred="editorShare === 0.5"
           role="separator"
           aria-orientation="vertical"
           @pointerdown="startResize"
@@ -565,6 +580,25 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
   width: 1px;
   background: var(--chrome-border);
   cursor: col-resize;
+}
+
+.divider::before {
+  content: '';
+  position: absolute;
+  inset: 0 -1px;
+  background: color-mix(in srgb, var(--text-dim) 55%, transparent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.divider:hover::before,
+.divider[data-resizing='true']::before {
+  opacity: 1;
+}
+
+/* Shows that the line has settled in the middle. */
+.divider[data-resizing='true'][data-centred='true']::before {
+  background: var(--accent);
 }
 
 /* A wider grip than the visible line. */

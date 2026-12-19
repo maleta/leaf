@@ -1,0 +1,432 @@
+/*
+ * The rendered Markdown page. Everything starts at one left edge: text keeps to a readable
+ * measure, while code and tables may grow to the right, into the margin, when they need it.
+ * Sizes are in em so that the text size setting scales the whole page.
+ */
+.preview.document {
+  /* The library uses the name --accent for a grey of its own. */
+  --link: var(--accent);
+  container-type: inline-size;
+  padding: 48px clamp(24px, 5%, 56px) 112px;
+}
+
+.document .stream-markdown {
+  --measure: 42em;
+  /* What the right margin has to spare; 100cqw leaves the pane's padding out. */
+  --room: clamp(0px, calc((100cqw - var(--measure)) / 2), 12em);
+  --foreground: var(--text);
+  --primary: var(--link);
+  --muted-foreground: var(--text-dim);
+  --border: var(--chrome-border);
+  --font-mono: 'SF Mono', ui-monospace, Menlo, monospace;
+
+  max-width: var(--measure);
+  margin: 0 auto;
+  font-size: 1.0625em;
+  line-height: 1.65;
+  /* A line break in the source is a space in Markdown. */
+  white-space: normal;
+}
+
+.document .stream-markdown [data-stream-markdown='text'] {
+  white-space: inherit;
+}
+
+/* Blocks and their rhythm */
+
+/* Kept apart from the classes below, which would lend these elements their specificity. */
+.document .stream-markdown :is(p, ul, ol, blockquote, details),
+.document .stream-markdown
+  :is(.katex-display, [data-stream-markdown='code-block'], [data-stream-markdown='table-wrapper']) {
+  margin: 0 0 1.1em;
+}
+
+.document .stream-markdown p {
+  text-wrap: pretty;
+}
+
+.document .stream-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 650;
+  text-wrap: balance;
+}
+
+.document .stream-markdown h1 {
+  margin: 1.5em 0 0.6em;
+  font-size: 2.05em;
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: -0.024em;
+}
+
+.document .stream-markdown h2 {
+  margin: 1.85em 0 0.6em;
+  font-size: 1.45em;
+  line-height: 1.28;
+  letter-spacing: -0.017em;
+}
+
+.document .stream-markdown h3 {
+  margin: 1.7em 0 0.45em;
+  font-size: 1.18em;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+}
+
+.document .stream-markdown h4 {
+  margin: 1.6em 0 0.35em;
+  font-size: 1em;
+  line-height: 1.5;
+}
+
+.document .stream-markdown :is(h5, h6) {
+  margin: 1.6em 0 0.35em;
+  font-size: 0.92em;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.document .stream-markdown h6 {
+  font-weight: 500;
+}
+
+/* A heading straight under another one belongs to it. */
+.document .stream-markdown :is(h1, h2, h3, h4, h5) + :is(h2, h3, h4, h5, h6) {
+  margin-top: 0.9em;
+}
+
+.document .stream-markdown hr {
+  margin: 2.3em 0;
+}
+
+/* Inline */
+
+.document .stream-markdown strong {
+  font-weight: 650;
+}
+
+.document .stream-markdown a {
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.document .stream-markdown a:hover {
+  text-decoration-color: currentColor;
+}
+
+.document .stream-markdown :not(pre) > code {
+  padding: 0.14em 0.36em;
+  border-radius: 0.32em;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  font-size: 0.86em;
+  line-height: inherit;
+  box-decoration-break: clone;
+}
+
+.document .stream-markdown kbd {
+  padding: 0.12em 0.42em;
+  border: 1px solid var(--chrome-border);
+  border-bottom-width: 2px;
+  border-radius: 0.34em;
+  background: var(--code-surface);
+  font-family: inherit;
+  font-size: 0.82em;
+}
+
+.document .stream-markdown sup {
+  font-size: 0.72em;
+  line-height: 0;
+}
+
+.document .stream-markdown sup a {
+  text-decoration: none;
+}
+
+/* Lists */
+
+.document .stream-markdown :is(ul, ol) {
+  padding-left: 1.5em;
+  line-height: inherit;
+}
+
+.document .stream-markdown ul ul {
+  list-style-type: circle;
+}
+
+.document .stream-markdown li {
+  padding: 0 0 0 0.1em;
+}
+
+.document .stream-markdown li + li,
+.document .stream-markdown li > :is(ul, ol) {
+  margin-top: 0.3em;
+}
+
+.document .stream-markdown li > :is(ul, ol) {
+  margin-bottom: 0;
+}
+
+.document .stream-markdown li > p {
+  margin-bottom: 0.6em;
+}
+
+.document .stream-markdown li > p:is(:last-child, :has(+ :is(ul, ol))) {
+  margin-bottom: 0;
+}
+
+.document .stream-markdown li::marker {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The checkbox takes the place of the bullet. */
+.document .stream-markdown .task-list-item {
+  position: relative;
+  list-style: none;
+}
+
+.document .stream-markdown .task-list-item-checkbox {
+  position: absolute;
+  top: 0.36em;
+  left: -1.4em;
+  width: 1.05em;
+  height: 1.05em;
+  border: 1.5px solid color-mix(in srgb, var(--text) 32%, transparent);
+  border-radius: 0.3em;
+  appearance: none;
+}
+
+.document .stream-markdown .task-list-item-checkbox:checked {
+  border-color: var(--link);
+  background: var(--link);
+}
+
+.document .stream-markdown .task-list-item-checkbox:checked::before {
+  content: '';
+  position: absolute;
+  inset: 0.1em;
+  background: #fff;
+  clip-path: polygon(14% 50%, 4% 61%, 38% 92%, 97% 22%, 86% 12%, 37% 70%);
+}
+
+/* Quotes */
+
+.document .stream-markdown blockquote {
+  padding: 0.1em 0 0.1em 1.2em;
+  border-left: 3px solid color-mix(in srgb, var(--text) 16%, transparent);
+  color: color-mix(in srgb, var(--text) 76%, var(--surface));
+  font-style: normal;
+}
+
+.document .stream-markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* Code */
+
+.document .stream-markdown [data-stream-markdown='code-block'] {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+  max-width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: var(--code-surface);
+}
+
+.document .stream-markdown > [data-stream-markdown='code-block'] {
+  max-width: calc(100% + var(--room));
+}
+
+.document .stream-markdown [data-stream-markdown='code-block-content'] {
+  scrollbar-width: thin;
+}
+
+.document .stream-markdown pre {
+  padding: 15px 18px;
+  font-size: 0.84em;
+  line-height: 1.62;
+}
+
+.document .stream-markdown pre :is(code, [data-stream-markdown='code-line']) {
+  min-height: 1.62em;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* The highlighter writes its own backgrounds inline. */
+.document .stream-markdown pre.shiki,
+.document .stream-markdown .shiki span {
+  background-color: transparent !important;
+}
+
+/* Language and actions wait for the pointer, over the block's top right corner. */
+.document .stream-markdown .code-block-header {
+  position: absolute;
+  top: 0;
+  right: 0;
+  gap: 8px;
+  padding: 5px 5px 5px 14px;
+  border: 0;
+  background: var(--code-surface);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.document .stream-markdown [data-stream-markdown='code-block']:is(:hover, :focus-within) > .code-block-header {
+  opacity: 1;
+}
+
+/* The library centres the middle part over a full-width header. */
+.document .stream-markdown .code-block-header > * {
+  position: static;
+  flex: none;
+  transform: none;
+  translate: none;
+}
+
+/* With its content folded away the header is all there is. */
+.document .stream-markdown [data-collapsed='true'] > .code-block-header {
+  position: static;
+  justify-content: space-between;
+  padding: 5px 5px 5px 18px;
+  opacity: 1;
+}
+
+/* Diagrams are figures, so they sit on the page itself. */
+.document .stream-markdown [data-stream-markdown='code-block']:has([data-stream-markdown='mermaid-previewer']) {
+  width: auto;
+  background: transparent;
+}
+
+.document .stream-markdown [data-stream-markdown='zoom-controls'] {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.document .stream-markdown [data-stream-markdown='zoom-container']:is(:hover, :focus-within) [data-stream-markdown='zoom-controls'] {
+  opacity: 1;
+}
+
+/* Tables */
+
+.document .stream-markdown [data-stream-markdown='table-wrapper'] {
+  position: relative;
+  display: block;
+  width: max-content;
+  max-width: 100%;
+}
+
+.document .stream-markdown > [data-stream-markdown='table-wrapper'] {
+  max-width: calc(100% + var(--room));
+}
+
+.document .stream-markdown table {
+  width: auto;
+  border: 0;
+  border-radius: 0;
+  font-size: 0.94em;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.document .stream-markdown :is(thead, tbody) {
+  border: 0;
+  background: transparent;
+  font-weight: 400;
+}
+
+.document .stream-markdown :is(th, td) {
+  padding: 0.5em 2em 0.5em 0;
+  font-size: inherit;
+  line-height: inherit;
+  vertical-align: top;
+}
+
+.document .stream-markdown :is(th, td):last-child {
+  padding-right: 0;
+}
+
+.document .stream-markdown th {
+  font-weight: 600;
+}
+
+.document .stream-markdown thead tr {
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.document .stream-markdown tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.document .stream-markdown [data-stream-markdown='table-controls'] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  width: auto;
+  padding-left: 8px;
+  background: var(--surface);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.document .stream-markdown [data-stream-markdown='table-wrapper']:is(:hover, :focus-within) > [data-stream-markdown='table-controls'] {
+  opacity: 1;
+}
+
+/* Images, which run in the line like any other inline content */
+
+.document .stream-markdown [data-stream-markdown='image-figure'] {
+  width: auto !important;
+  max-width: 100%;
+  margin-right: 0.5em;
+  vertical-align: middle;
+}
+
+.document .stream-markdown [data-stream-markdown='image-wrapper'] {
+  text-align: inherit;
+}
+
+/* With the network blocked an image loads at once or never, and then its text stands in for it. */
+.document .stream-markdown [data-stream-markdown='image-wrapper'] [data-stream-markdown='spin'] {
+  display: none;
+}
+
+.document .stream-markdown img {
+  width: auto;
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+.document .stream-markdown [data-stream-markdown='error-component'] {
+  font-family: inherit;
+  font-size: 0.88em;
+}
+
+/* The rest */
+
+.document .stream-markdown .katex-display {
+  overflow: auto hidden;
+  padding: 0.2em 0;
+}
+
+.document .stream-markdown summary {
+  font-weight: 600;
+}
+
+.document .stream-markdown .footnotes {
+  margin-top: 3em;
+  color: var(--text-dim);
+  font-size: 0.88em;
+}
+
+.document .stream-markdown .footnotes hr {
+  margin: 0 0 1.4em;
+}
+
+.document .stream-markdown .footnotes h2 {
+  margin: 0 0 0.5em;
+  font-size: 1em;
+  letter-spacing: 0;
+}
