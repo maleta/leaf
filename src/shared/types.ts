@@ -4,6 +4,9 @@ export interface Document {
   content: string
 }
 
+/** How a save ended. A file that changed on disk in the meantime is not written but comes back. */
+export type SaveResult = 'saved' | 'failed' | Document
+
 export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdown', 'mkd', 'mdx']
 
 /** Formats shown verbatim rather than rendered, mapped to the shiki language that highlights them. */

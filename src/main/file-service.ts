@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer'
 import { readFile, writeFile, readdir, stat } from 'node:fs/promises'
 import { watch, type FSWatcher } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -17,8 +18,39 @@ export async function readDocument(filePath: string): Promise<Document> {
   }
 }
 
-export async function writeDocument(filePath: string, content: string): Promise<void> {
+async function readBytes(filePath: string): Promise<Buffer | null> {
+  try {
+    return await readFile(filePath)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+/**
+ * Writes the text, unless the file no longer holds `base`, the text the edits started from. Then
+ * nothing is written and the file as it is now comes back. With a null `base` any file is replaced.
+ * Throws for a file that is not UTF-8, whose other characters were lost when it was read.
+ */
+export async function writeDocument(
+  filePath: string,
+  content: string,
+  base: string | null
+): Promise<Document | null> {
+  const bytes = base === null ? null : await readBytes(filePath)
+  if (bytes) {
+    if (!isUtf8(bytes)) {
+      throw new Error(
+        'The file is not UTF-8 text, so saving would damage some of its characters. Use Save As to keep your changes in another file.'
+      )
+    }
+    const current = bytes.toString('utf8')
+    if (current !== base && current !== content) {
+      return { path: filePath, name: basename(filePath), content: current }
+    }
+  }
   await writeFile(filePath, content, 'utf8')
+  return null
 }
 
 /**

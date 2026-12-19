@@ -25,6 +25,7 @@ import {
   isUntitled,
   OPENABLE_EXTENSIONS,
   type RestoredWindow,
+  type SaveResult,
   type SessionTab,
   type WindowSession
 } from '../shared/types.js'
@@ -72,7 +73,9 @@ function stateFor(event: { sender: Electron.WebContents }): {
 function flushSession(): void {
   clearTimeout(persistTimer)
   try {
-    saveSession([...sessions].map(([id, session]) => ({ ...session, group: groups.get(id) })))
+    // By window id, so that windows come back in the order they were opened.
+    const ordered = [...sessions].sort(([a], [b]) => a - b)
+    saveSession(ordered.map(([id, session]) => ({ ...session, group: groups.get(id) })))
   } catch (error) {
     console.error('Could not save the session', error)
   }
@@ -154,6 +157,12 @@ function newWindow(): void {
   else reopen([...sessions.values()])
 }
 
+/** Focusing alone leaves a minimised window in the Dock. */
+function bringForward(window: BrowserWindow): void {
+  if (window.isMinimized()) window.restore()
+  window.focus()
+}
+
 /** A new file in the window in use; with none open, the last ones come back first. */
 function newFile(): void {
   if (!windows.size) newWindow()
@@ -164,7 +173,7 @@ function newFile(): void {
     state.newFile = true
     return
   }
-  window.focus()
+  bringForward(window)
   window.webContents.send('menu:command', 'new-file')
 }
 
@@ -241,10 +250,15 @@ function createWindow(session?: WindowSession, tabOf?: BrowserWindow): BrowserWi
   return window
 }
 
-function showOpenError(window: BrowserWindow | null, filePath: string, error: unknown): void {
+function showFileError(
+  window: BrowserWindow | null,
+  action: 'open' | 'save',
+  filePath: string,
+  error: unknown
+): void {
   const options: Electron.MessageBoxOptions = {
     type: 'error',
-    message: `Could not open ${basename(filePath)}`,
+    message: `Could not ${action} ${basename(filePath)}`,
     detail: error instanceof Error ? error.message : String(error)
   }
   if (window) void dialog.showMessageBox(window, options)
@@ -269,7 +283,7 @@ async function openInWindow(window: BrowserWindow, filePath: string, preview: bo
     if (window.webContents.isLoading()) window.webContents.once('did-finish-load', send)
     else send()
   } catch (error) {
-    showOpenError(window, filePath, error)
+    showFileError(window, 'open', filePath, error)
   }
 }
 
@@ -344,7 +358,7 @@ function handleFile(filePath: string, preferred?: BrowserWindow, preview = false
     BrowserWindow.getAllWindows().find((candidate) => holdsFile(candidate, filePath)) ??
     targetWindow(preferred)
   if (!window) return
-  window.focus()
+  bringForward(window)
   void openInWindow(window, filePath, preview)
 }
 
@@ -434,7 +448,14 @@ function registerIpc(): void {
     await showOpenDialog(window ?? undefined)
   })
 
-  ipcMain.handle('doc:read', (_event, filePath: string) => readDocument(filePath))
+  ipcMain.handle('doc:read', async (event, filePath: string): Promise<Document | null> => {
+    try {
+      return await readDocument(filePath)
+    } catch (error) {
+      showFileError(stateFor(event).window, 'open', filePath, error)
+      return null
+    }
+  })
 
   /** The window's saved tabs, from the last launch or from before its renderer reloaded. */
   ipcMain.handle('win:restore', async (event): Promise<RestoredWindow> => {
@@ -448,7 +469,7 @@ function registerIpc(): void {
     const opened = await Promise.all(
       queued.map((path) =>
         readDocument(path).catch((error: unknown) => {
-          showOpenError(window, path, error)
+          showFileError(window, 'open', path, error)
           return null
         })
       )
@@ -474,21 +495,26 @@ function registerIpc(): void {
     if (window) syncTabs(window, tabs, active ?? undefined)
   })
 
-  ipcMain.handle('doc:save', async (_event, filePath: string, content: string) => {
-    await writeDocument(filePath, content)
-    return filePath
-  })
+  ipcMain.handle(
+    'doc:save',
+    async (event, filePath: string, content: string, base: string | null): Promise<SaveResult> => {
+      try {
+        return (await writeDocument(filePath, content, base)) ?? 'saved'
+      } catch (error) {
+        showFileError(stateFor(event).window, 'save', filePath, error)
+        return 'failed'
+      }
+    }
+  )
 
-  ipcMain.handle('doc:save-as', async (event, filePath: string | null, content: string) => {
+  ipcMain.handle('doc:pick-save-path', async (event, filePath: string | null) => {
     const { window } = stateFor(event)
     if (!window) return null
     const result = await dialog.showSaveDialog(window, {
       defaultPath: filePath ?? 'Untitled.md',
       filters: [{ name: 'Documents', extensions: OPENABLE_EXTENSIONS }]
     })
-    if (result.canceled || !result.filePath) return null
-    await writeDocument(result.filePath, content)
-    return result.filePath
+    return result.canceled || !result.filePath ? null : result.filePath
   })
 
   ipcMain.handle('win:set-edited', (event, edited: boolean) => {

@@ -124,7 +124,8 @@ async function openFromTree(filePath: string): Promise<void> {
   if (filePath === path.value) return
   if (hasTab(filePath)) return showTab(filePath)
   if (isDirty.value && !(await window.mdPreview.confirmDiscard(name.value))) return
-  receive(await window.mdPreview.read(filePath), 'replace')
+  const document = await window.mdPreview.read(filePath)
+  if (document) receive(document, 'replace')
 }
 
 const openDialog = (): void => void window.mdPreview.openDialog()
@@ -279,10 +280,14 @@ function startResize(event: PointerEvent): void {
   )
 }
 
+/** Counts the saves an open conflict held back; each one makes the bar flash. */
+const heldBack = ref(0)
+
 /** Saving an untitled file gives it a path, and its split width goes along. */
 async function saveKeepingWidth(write: () => Promise<void>): Promise<void> {
   const before = path.value
   await write()
+  if (conflict.value) heldBack.value++
   if (before && path.value && before !== path.value) splitWidths.move(before, path.value)
 }
 
@@ -324,7 +329,8 @@ function onDrop(event: DragEvent): void {
   dragging.value = false
   for (const file of event.dataTransfer?.files ?? []) {
     const filePath = window.mdPreview.pathForFile(file)
-    if (filePath && isOpenable(filePath)) void window.mdPreview.read(filePath).then((doc) => receive(doc))
+    if (!filePath || !isOpenable(filePath)) continue
+    void window.mdPreview.read(filePath).then((document) => document && receive(document))
   }
 }
 
@@ -447,7 +453,7 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
       />
     </div>
 
-    <div v-if="conflict" class="banner">
+    <div v-if="conflict" :key="heldBack" class="banner" role="alert">
       <span>{{ name }} changed on disk while you had unsaved edits.</span>
       <button @click="resolveConflict('disk')">Use disk version</button>
       <button @click="resolveConflict('mine')">Keep mine</button>
@@ -619,6 +625,18 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
   background: #f7c948;
   color: #3a2c00;
   font-size: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .banner {
+    animation: banner-flash 450ms ease-out;
+  }
+}
+
+@keyframes banner-flash {
+  from {
+    background: #ff8a3c;
+  }
 }
 
 .banner button {
