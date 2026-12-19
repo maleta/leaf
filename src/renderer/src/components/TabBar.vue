@@ -39,9 +39,9 @@ const emit = defineEmits<{ activate: [path: string]; close: [path: string]; 'new
 <style scoped>
 .tabbar {
   display: flex;
+  flex: 1;
+  min-width: 0;
   height: 30px;
-  background: var(--chrome);
-  border-bottom: 1px solid var(--chrome-border);
   user-select: none;
   overflow-x: auto;
   scrollbar-width: none;

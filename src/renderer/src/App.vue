@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
-import TitleBar from './components/TitleBar.vue'
 import PreviewPane from './components/PreviewPane.vue'
 import EditorPane from './components/EditorPane.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import FileTree from './components/FileTree.vue'
 import TabBar from './components/TabBar.vue'
+import ViewControls from './components/ViewControls.vue'
 import EmptyState from './components/EmptyState.vue'
 import { useDocument } from './composables/useDocument'
 import { useSettings, type ViewMode } from './composables/useSettings'
@@ -118,8 +118,6 @@ async function openFromTree(filePath: string): Promise<void> {
 }
 
 const openDialog = (): void => void window.mdPreview.openDialog()
-const reveal = (): void =>
-  void (path.value && !isUntitled(path.value) && window.mdPreview.reveal(path.value))
 
 const editor = ref<InstanceType<typeof EditorPane> | null>(null)
 
@@ -307,6 +305,13 @@ watch(session, () => {
 // Typing out a document the user has started editing is only in the way.
 watch(draft, () => isTyping.value && typewriter.skip())
 
+// The window title, and with it the native window tab, names the active file.
+watchEffect(() => {
+  document.title = path.value ? name.value : 'Leaf'
+})
+
+watchEffect(() => void window.mdPreview.setTheme(settings.theme))
+
 watchEffect(() => {
   document.documentElement.dataset.theme = isDark.value ? 'dark' : 'light'
 })
@@ -334,6 +339,10 @@ onMounted(() => {
     () => window.removeEventListener('beforeunload', flushSession),
     window.mdPreview.onExternalChange(applyExternal),
     window.mdPreview.onMenuCommand((command) => COMMANDS[command]?.()),
+    window.mdPreview.onShowTab((position) => {
+      const tab = tabs.value[position - 1]
+      if (tab) showTab(tab.path)
+    }),
     () => media.removeEventListener('change', onScheme)
   ]
 })
@@ -350,31 +359,28 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
     @dragleave="dragging = false"
     @drop.prevent="onDrop"
   >
-    <TitleBar
-      :name="name"
-      :is-dirty="isDirty"
-      :has-file="path !== null"
-      :view="view"
-      :typing="isTyping"
-      :can-replay="settings.renderMode === 'typing'"
-      :settings-open="settingsOpen"
-      :tree-open="treeOpen"
-      @toggle-tree="treeOpen = !treeOpen"
-      @reveal="reveal"
-      @toggle-view="toggleView"
-      @toggle-settings="settingsOpen = !settingsOpen"
-      @replay="replay"
-    />
-
-    <TabBar
-      v-if="tabs.length"
-      :tabs="tabs"
-      :active-path="path"
-      :is-dirty="isTabDirty"
-      @activate="showTab"
-      @close="closeTab"
-      @new-file="newFile"
-    />
+    <div class="toolbar">
+      <TabBar
+        :tabs="tabs"
+        :active-path="path"
+        :is-dirty="isTabDirty"
+        @activate="showTab"
+        @close="closeTab"
+        @new-file="newFile"
+      />
+      <ViewControls
+        :has-file="path !== null"
+        :view="view"
+        :typing="isTyping"
+        :can-replay="settings.renderMode === 'typing'"
+        :settings-open="settingsOpen"
+        :tree-open="treeOpen"
+        @toggle-tree="treeOpen = !treeOpen"
+        @toggle-view="toggleView"
+        @toggle-settings="settingsOpen = !settingsOpen"
+        @replay="replay"
+      />
+    </div>
 
     <div v-if="conflict" class="banner">
       <span>{{ name }} changed on disk while you had unsaved edits.</span>
@@ -445,10 +451,16 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
 .app.dragging::after {
   content: '';
   position: absolute;
-  inset: var(--titlebar-height) 6px 6px;
+  inset: 6px;
   border: 2px dashed var(--accent);
   border-radius: 8px;
   pointer-events: none;
+}
+
+.toolbar {
+  display: flex;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--chrome-border);
 }
 
 .body {

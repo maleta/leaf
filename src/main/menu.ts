@@ -4,9 +4,18 @@ import type { MenuCommand } from '../shared/types.js'
 export function buildMenu(handlers: {
   openDialog: (window?: BrowserWindow) => void
   newWindow: () => void
+  newWindowTab: () => void
+  mergeAllWindows: () => void
+  moveTabToNewWindow: () => void
+  selectWindowTab: (step: 1 | -1) => void
+  /** 1-based position among the window's file tabs. */
+  showTab: (position: number) => void
+  /** 1-based position among the native window tabs. */
+  showWindowTab: (position: number) => void
   send: (command: MenuCommand) => void
 }): void {
   const send = (command: MenuCommand) => () => handlers.send(command)
+  const positions = [1, 2, 3, 4, 5, 6, 7, 8, 9]
 
   const menu = Menu.buildFromTemplate([
     {
@@ -30,6 +39,11 @@ export function buildMenu(handlers: {
       submenu: [
         { label: 'New File', accelerator: 'CmdOrCtrl+N', click: send('new-file') },
         { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => handlers.newWindow() },
+        {
+          label: 'New Window Tab',
+          accelerator: 'CmdOrCtrl+Alt+N',
+          click: () => handlers.newWindowTab()
+        },
         { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: () => handlers.openDialog() },
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
@@ -60,6 +74,35 @@ export function buildMenu(handlers: {
       submenu: [
         { label: 'Show Next Tab', accelerator: 'Ctrl+Tab', click: send('next-tab') },
         { label: 'Show Previous Tab', accelerator: 'Ctrl+Shift+Tab', click: send('previous-tab') },
+        {
+          label: 'Show Tab',
+          submenu: positions.map((position) => ({
+            label: `Tab ${position}`,
+            accelerator: `CmdOrCtrl+${position}`,
+            click: () => handlers.showTab(position)
+          }))
+        },
+        { type: 'separator' },
+        {
+          label: 'Show Next Window Tab',
+          accelerator: 'CmdOrCtrl+Shift+]',
+          click: () => handlers.selectWindowTab(1)
+        },
+        {
+          label: 'Show Previous Window Tab',
+          accelerator: 'CmdOrCtrl+Shift+[',
+          click: () => handlers.selectWindowTab(-1)
+        },
+        {
+          label: 'Show Window Tab',
+          submenu: positions.map((position) => ({
+            label: `Window Tab ${position}`,
+            accelerator: `CmdOrCtrl+Alt+${position}`,
+            click: () => handlers.showWindowTab(position)
+          }))
+        },
+        { label: 'Move Window Tab to New Window', click: () => handlers.moveTabToNewWindow() },
+        { label: 'Merge All Windows', click: () => handlers.mergeAllWindows() },
         { type: 'separator' },
         { role: 'minimize' },
         { role: 'zoom' },

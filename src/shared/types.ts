@@ -90,6 +90,8 @@ export interface WindowSession {
   tabs: SessionTab[]
   active: string | null
   view: ViewMode
+  /** Windows sharing a group come back as tabs of one native window. */
+  group?: number
 }
 
 /** What a window starts from: its saved tabs, then files opened from Finder while it loaded. */
