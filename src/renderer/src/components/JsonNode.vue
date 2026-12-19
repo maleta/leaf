@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
+import { childPath } from '../json-records'
+import { EXPANDED } from '../composables/useRenderedSearch'
 
 /** A request from an ancestor to open or close its whole branch; `token` makes repeats observable. */
 export interface BranchToggle {
@@ -42,18 +44,22 @@ watch(
   }
 )
 
+/** Search opens the branches that lead to its match. */
+const expanded = inject(EXPANDED, null)
+watch(
+  () => expanded?.value,
+  (containers) => {
+    if (containers?.has(props.value as object)) open.value = true
+  },
+  { immediate: true }
+)
+
 let tokens = 0
 
 function toggle(event: MouseEvent): void {
   if (!isContainer.value) return
   open.value = !open.value
   if (event.altKey) childBranch.value = { open: open.value, token: ++tokens }
-}
-
-function childPath(key: string | number): string {
-  if (typeof key === 'number') return `${props.path}[${key}]`
-  if (/^[A-Za-z_$][\w$]*$/.test(key)) return props.path ? `${props.path}.${key}` : key
-  return `${props.path}[${JSON.stringify(key)}]`
 }
 
 const hasChildren = computed(() => entries.value.length > 0)
@@ -106,7 +112,7 @@ async function copyPath(): Promise<void> {
 
 <template>
   <div class="node">
-    <div v-if="showRow" class="row" :class="{ container: hasChildren }" @click="toggle">
+    <div v-if="showRow" class="row" :data-path="path" :class="{ container: hasChildren }" @click="toggle">
       <span class="caret" :class="{ open, hidden: !hasChildren }">▸</span>
       <span
         v-if="label !== null"
@@ -130,7 +136,7 @@ async function copyPath(): Promise<void> {
         :key="key"
         :label="key"
         :value="item"
-        :path="childPath(key)"
+        :path="childPath(path, key)"
         :depth="depth + 1"
         :default-open="defaultOpen"
         :branch="childBranch"

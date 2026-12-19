@@ -7,12 +7,14 @@ import FileTree from './components/FileTree.vue'
 import TabBar from './components/TabBar.vue'
 import ViewControls from './components/ViewControls.vue'
 import EmptyState from './components/EmptyState.vue'
+import FindBar from './components/FindBar.vue'
 import { useDocument } from './composables/useDocument'
 import { useSettings, type ViewMode } from './composables/useSettings'
 import { useTypewriter } from './composables/useTypewriter'
 import { useSyncScroll } from './composables/useSyncScroll'
 import { useScrollMemory } from './composables/useScrollMemory'
 import { useSplitWidths } from './composables/useSplitWidths'
+import { useFind, type FindMode } from './composables/useFind'
 import {
   isOpenable,
   isUntitled,
@@ -89,7 +91,11 @@ const scroll = useScrollMemory({ preview: previewPane, editor: editorPane })
 
 // Syncing while a position is being restored would just fight the restore.
 const sync = useSyncScroll(
-  () => settings.syncScroll && view.value === 'split' && !scroll.isRestoring()
+  () =>
+    settings.syncScroll &&
+    view.value === 'split' &&
+    !scroll.isRestoring() &&
+    !preview.value?.isSettling()
 )
 const registerEditor = sync.register('left')
 const registerPreview = sync.register('right')
@@ -119,6 +125,7 @@ async function openFromTree(filePath: string): Promise<void> {
 const openDialog = (): void => void window.mdPreview.openDialog()
 
 const editor = ref<InstanceType<typeof EditorPane> | null>(null)
+const preview = ref<InstanceType<typeof PreviewPane> | null>(null)
 
 /** A new file is for writing, so it opens in the editor alone with the cursor in it. */
 function newFile(): void {
@@ -151,12 +158,12 @@ function receive(
 }
 
 /** Switching back to a tab shows it as it was left, so no typing it out again. */
-function showTab(filePath: string): void {
+function showTab(filePath: string, toTop = false): void {
   if (filePath === path.value) return
   scroll.remember(path.value)
   typewriter.skip()
   activate(filePath)
-  void nextTick(() => scroll.restore(filePath))
+  void nextTick(() => scroll.restore(filePath, toTop))
 }
 
 async function closeTab(filePath: string): Promise<void> {
@@ -209,6 +216,32 @@ function toggleView(): void {
   else setView(active.value?.isNew ? 'editor' : 'preview')
 }
 
+const find = useFind({
+  tabs,
+  path,
+  view,
+  editor,
+  preview,
+  showTab: (filePath) => showTab(filePath, true),
+  cancelRestore: scroll.cancel
+})
+const { mode: findMode, query: findQuery, replacement } = find
+const findBar = ref<InstanceType<typeof FindBar> | null>(null)
+
+/** Replacing edits the source, so it brings the editor up. */
+function openFind(mode: FindMode): void {
+  if (path.value === null) return
+  typewriter.skip()
+  if (mode.replacing && view.value === 'preview') setView('split')
+  find.open(mode)
+  void nextTick(() => findBar.value?.focus())
+}
+
+function closeFind(): void {
+  find.close()
+  editor.value?.focus()
+}
+
 /** Drags the line between editor and preview; the width is kept per file. */
 function startResize(event: PointerEvent): void {
   const handle = event.currentTarget as HTMLElement
@@ -255,6 +288,10 @@ const COMMANDS: Record<MenuCommand, () => void> = {
   open: openDialog,
   save: () => void saveKeepingWidth(save),
   'save-as': () => void saveKeepingWidth(saveAs),
+  find: () => openFind({ replacing: false, everywhere: false }),
+  replace: () => openFind({ replacing: true, everywhere: false }),
+  'find-everywhere': () => openFind({ replacing: false, everywhere: true }),
+  'replace-everywhere': () => openFind({ replacing: true, everywhere: true }),
   'toggle-split': toggleView,
   'toggle-settings': () => (settingsOpen.value = !settingsOpen.value),
   'toggle-tree': () => (treeOpen.value = !treeOpen.value),
@@ -400,6 +437,25 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
       <button @click="resolveConflict('mine')">Keep mine</button>
     </div>
 
+    <FindBar
+      v-if="findMode && path !== null"
+      ref="findBar"
+      v-model:query="findQuery.text"
+      v-model:match-case="findQuery.matchCase"
+      v-model:replacement="replacement"
+      :mode="findMode"
+      :total="find.total.value"
+      :active-index="find.activeIndex.value"
+      :files="find.files.value"
+      :active-path="path"
+      :active-match="find.activeMatch.value"
+      @step="find.step"
+      @go-to="find.goTo"
+      @replace="find.replace"
+      @replace-all="find.replaceAll"
+      @close="closeFind"
+    />
+
     <main class="body">
       <FileTree
         v-if="treeOpen"
@@ -420,9 +476,12 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
           ref="editor"
           v-model="draft"
           class="pane editor-pane"
+          :tab-id="active?.id ?? 0"
           :file-name="name"
           :is-dark="isDark"
           :font-scale="settings.fontScale"
+          :matches="find.matches.value"
+          :active-match="find.activeMatch.value"
           @ready="onEditorReady"
         />
         <div
@@ -435,6 +494,7 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
         />
         <PreviewPane
           v-if="view !== 'editor'"
+          ref="preview"
           class="pane"
           :content="previewContent"
           :source="draft"
@@ -442,6 +502,8 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
           :is-dark="isDark"
           :streaming="isTyping"
           :settings="settings"
+          :query="find.searching.value"
+          :follow="find.followed.value"
           @ready="onPreviewReady"
         />
       </div>

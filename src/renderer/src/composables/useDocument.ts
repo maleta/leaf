@@ -2,6 +2,8 @@ import { computed, ref, watch, type ComputedRef, type Ref, type WritableComputed
 import { isUntitled, UNTITLED, type Document } from '../../../shared/types'
 
 export interface Tab {
+  /** Stays the same when the tab is saved under another path. */
+  id: number
   /** Began as a new file in Leaf, saved since or not. */
   isNew: boolean
   path: string
@@ -72,7 +74,9 @@ export function useDocument(newFileFolder: () => string | null): DocumentStore {
   const find = (path: string): Tab | undefined => tabs.value.find((tab) => tab.path === path)
   const hasTab = (path: string): boolean => find(path) !== undefined
 
+  let nextId = 1
   const fresh = (document: Document, draft: string | null): Tab => ({
+    id: nextId++,
     isNew: isUntitled(document.path),
     path: document.path,
     name: document.name,

@@ -22,6 +22,8 @@ export interface ScrollMemory {
   remember: (path: string | null) => void
   /** Put a document back where it was; one never seen before starts at the top. */
   restore: (path: string, toTop?: boolean) => void
+  /** Leaves the panes where they are, for when something else decides what to show. */
+  cancel: () => void
   isRestoring: () => boolean
 }
 
@@ -126,5 +128,5 @@ export function useScrollMemory(panes: Panes): ScrollMemory {
 
   onScopeDispose(stop)
 
-  return { remember, restore, isRestoring: () => frame !== 0 }
+  return { remember, restore, cancel: stop, isRestoring: () => frame !== 0 }
 }

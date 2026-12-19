@@ -72,6 +72,8 @@ To uninstall: delete the app, and `~/Library/Application Support/Leaf`
 | Next / previous tab | `⌃Tab` / `⌃⇧Tab` |
 | Toggle file tree | `⌘B` |
 | Toggle split editor | `⌘E` |
+| Find / find and replace | `⌘F` / `⌃H` |
+| The same in all open files | `⇧⌘F` / `⌃⇧H` |
 | Save / Save As | `⌘S` / `⇧⌘S` |
 | Reload from disk | `⌘R` |
 | Settings | `⌘,` |
@@ -106,6 +108,20 @@ including unsaved text and untitled files, and the next launch brings them back
 as they were, so quitting never asks about unsaved changes. Closing one of several
 windows still asks, since that window is gone for good. A file double-clicked in
 Finder opens in a new tab beside the restored ones, in the rendered view.
+
+### Find and replace
+
+`⌘F` searches the pane you are looking at. In the rendered view it finds the text
+as you read it, across bold and links and without stopping at a URL you cannot
+see; a JSON tree opens the branches that hold a match. With the editor open it
+searches the source and the preview follows along. `↩` and `⇧↩` step through the
+matches, `Aa` makes the search case-sensitive and `esc` closes it.
+
+`⌃H` adds a replacement and brings the editor up, since replacing edits the source.
+With `⇧` held, both work on every file open in the window's tabs and list the
+matches per file. Replacing never saves: changed tabs get their unsaved dot, and
+`⌘S` writes each one. `⌘Z` takes back a replacement in the file you are in, until
+you switch to another tab.
 
 ### File tree
 

@@ -57,6 +57,25 @@ export function buildMenu(handlers: {
     },
     { role: 'editMenu' },
     {
+      label: 'Find',
+      submenu: [
+        { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: send('find') },
+        // Control on macOS too, where ⌘H hides the app.
+        { label: 'Find and Replace…', accelerator: 'Ctrl+H', click: send('replace') },
+        { type: 'separator' },
+        {
+          label: 'Find in All Open Files…',
+          accelerator: 'CmdOrCtrl+Shift+F',
+          click: send('find-everywhere')
+        },
+        {
+          label: 'Replace in All Open Files…',
+          accelerator: 'Ctrl+Shift+H',
+          click: send('replace-everywhere')
+        }
+      ]
+    },
+    {
       label: 'View',
       submenu: [
         { label: 'Toggle File Tree', accelerator: 'CmdOrCtrl+B', click: send('toggle-tree') },
