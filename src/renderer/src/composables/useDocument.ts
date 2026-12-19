@@ -125,7 +125,11 @@ export function useDocument(newFileFolder: () => string | null): DocumentStore {
 
   const applyExternal = (document: Document): void => {
     const tab = find(document.path)
-    if (!tab || document.content === tab.onDisk) return
+    if (!tab) return
+    if (document.content === tab.onDisk) {
+      tab.conflict = null
+      return
+    }
     if (isTabDirty(tab)) {
       tab.conflict = document
       return
@@ -142,32 +146,55 @@ export function useDocument(newFileFolder: () => string | null): DocumentStore {
     else tab.onDisk = incoming.content
   }
 
+  /** Returns whether the text is on disk now; a change it would have overwritten becomes a conflict. */
+  const write = async (tab: Tab, target: string, base: string | null): Promise<boolean> => {
+    const content = tab.draft
+    const result = await window.mdPreview.save(target, content, base)
+    if (result === 'failed') return false
+    if (result !== 'saved') {
+      tab.conflict = result
+      return false
+    }
+    tab.onDisk = content
+    tab.conflict = null
+    return true
+  }
+
   const save = async (): Promise<void> => {
     const tab = active.value
     if (!tab) return
     if (isUntitled(tab.path)) return saveAs()
-    const content = tab.draft
-    const saved = await window.mdPreview.save(tab.path, content)
-    if (saved) tab.onDisk = content
+    await write(tab, tab.path, tab.onDisk)
   }
 
   const saveAs = async (): Promise<void> => {
     const tab = active.value
     if (!tab) return
-    const content = tab.draft
     const folder = newFileFolder()
     const defaultPath = isUntitled(tab.path) ? folder && `${folder}/Untitled.md` : tab.path
-    const saved = await window.mdPreview.saveAs(defaultPath, content)
-    if (!saved) return
+    const target = await window.mdPreview.pickSavePath(defaultPath)
+    if (!target) return
+    if (target === tab.path) {
+      await write(tab, target, tab.onDisk)
+      return
+    }
+    const replaced = find(target)
+    if (replaced && isTabDirty(replaced) && !(await window.mdPreview.confirmDiscard(replaced.name))) {
+      return
+    }
+    if (!(await write(tab, target, null))) return
     // The file under that name was just overwritten, so a tab still showing it is stale.
-    if (saved !== tab.path) tabs.value = tabs.value.filter((other) => other.path !== saved)
-    Object.assign(tab, { path: saved, name: saved.split('/').pop() ?? saved, onDisk: content })
-    activePath.value = saved
+    tabs.value = tabs.value.filter((other) => other.path !== target)
+    Object.assign(tab, { path: target, name: target.split('/').pop() ?? target })
+    activePath.value = target
   }
 
   const reload = async (): Promise<void> => {
     const tab = active.value
-    if (tab && !isUntitled(tab.path)) replaceContent(tab, await window.mdPreview.read(tab.path))
+    if (!tab || isUntitled(tab.path)) return
+    if (isTabDirty(tab) && !(await window.mdPreview.confirmDiscard(tab.name))) return
+    const document = await window.mdPreview.read(tab.path)
+    if (document) replaceContent(tab, document)
   }
 
   return {

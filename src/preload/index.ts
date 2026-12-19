@@ -4,6 +4,7 @@ import type {
   Document,
   MenuCommand,
   RestoredWindow,
+  SaveResult,
   WindowSession
 } from '../shared/types'
 
@@ -15,15 +16,17 @@ function subscribe<T>(channel: string, handler: (payload: T) => void): () => voi
 
 const api = {
   openDialog: (): Promise<void> => ipcRenderer.invoke('doc:open-dialog'),
-  read: (filePath: string): Promise<Document> => ipcRenderer.invoke('doc:read', filePath),
+  /** Null when the file cannot be read; the user has been told by then. */
+  read: (filePath: string): Promise<Document | null> => ipcRenderer.invoke('doc:read', filePath),
   restore: (): Promise<RestoredWindow> => ipcRenderer.invoke('win:restore'),
   saveSession: (session: WindowSession): void => ipcRenderer.send('win:session', session),
   syncTabs: (tabs: string[], active: string | null): Promise<void> =>
     ipcRenderer.invoke('win:sync-tabs', tabs, active),
-  save: (filePath: string, content: string): Promise<string | null> =>
-    ipcRenderer.invoke('doc:save', filePath, content),
-  saveAs: (filePath: string | null, content: string): Promise<string | null> =>
-    ipcRenderer.invoke('doc:save-as', filePath, content),
+  /** `base` is the text the edits started from, or null to replace whatever is there. */
+  save: (filePath: string, content: string, base: string | null): Promise<SaveResult> =>
+    ipcRenderer.invoke('doc:save', filePath, content, base),
+  pickSavePath: (suggested: string | null): Promise<string | null> =>
+    ipcRenderer.invoke('doc:pick-save-path', suggested),
   listDirectory: (dirPath?: string): Promise<DirListing> => ipcRenderer.invoke('fs:list', dirPath),
   confirmDiscard: (name: string): Promise<boolean> =>
     ipcRenderer.invoke('doc:confirm-discard', name),
