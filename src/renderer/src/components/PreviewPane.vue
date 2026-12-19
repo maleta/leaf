@@ -53,6 +53,11 @@ const search = useRenderedSearch(root, {
 })
 defineExpose(search)
 
+/** In a document the numbers and icons outweigh the few lines a code block usually has. */
+const documentCode = { lineNumbers: false, languageIcon: false }
+/** The alternative text is for when the image is missing, not a caption. */
+const imageOptions = { caption: false }
+
 const extensions = {
   code: code({ cdnOptions, theme: () => ['github-light', 'github-dark'] as const }),
   math: math({ cdnOptions }),
@@ -61,7 +66,7 @@ const extensions = {
 </script>
 
 <template>
-  <div ref="root" class="preview scroller" :class="{ verbatim }" :style="{ fontSize: `${settings.fontScale}rem` }">
+  <div ref="root" class="preview scroller" :class="verbatim ? 'verbatim' : 'document'" :style="{ fontSize: `${settings.fontScale}rem` }">
     <div v-if="parseError" class="parse-error" role="alert">
       <span class="parse-error-icon">⚠</span>
       <span><strong>Invalid JSON</strong> {{ parseError }}</span>
@@ -73,6 +78,8 @@ const extensions = {
       :mode="streaming ? 'streaming' : 'static'"
       :is-dark="isDark"
       :extensions="extensions"
+      :code-options="verbatim ? undefined : documentCode"
+      :image-options="imageOptions"
       :enable-animate="settings.animate && streaming"
       :animation-split="settings.animationSplit"
       :caret="settings.caret && streaming ? 'block' : undefined"
@@ -84,10 +91,13 @@ const extensions = {
 
 <style scoped>
 .preview {
+  height: 100%;
+}
+
+.preview.verbatim {
+  padding: 26px 34px 60px;
   /* Inset of the page edge from the content column. */
   --edge: calc(50% - 23rem - 28px);
-  height: 100%;
-  padding: 26px 34px 60px;
   /* The content column reads as a page lying on a desk; a pane narrower than the column has no margins. */
   background:
     linear-gradient(
@@ -114,7 +124,7 @@ const extensions = {
     );
 }
 
-.preview :deep(.stream-markdown) {
+.preview.verbatim :deep(.stream-markdown) {
   max-width: 46rem;
   margin: 0 auto;
 }

@@ -12,6 +12,7 @@
   --active: rgba(0, 0, 0, 0.11);
   --active-hover: rgba(0, 0, 0, 0.17);
   --accent-hover: #2559d8;
+  --code-surface: #f5f6f8;
   --find-match: rgba(255, 204, 0, 0.35);
   --find-active: #ff9f2e;
   --syntax-heading: #1b4ac4;
@@ -37,6 +38,7 @@
   --active: rgba(255, 255, 255, 0.14);
   --active-hover: rgba(255, 255, 255, 0.22);
   --accent-hover: #7ba3ff;
+  --code-surface: #1f2228;
   --find-match: rgba(255, 204, 0, 0.28);
   --find-active: #f08c1a;
   --syntax-heading: #8fb3ff;
