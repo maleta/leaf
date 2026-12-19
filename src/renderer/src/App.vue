@@ -238,8 +238,9 @@ const findBar = ref<InstanceType<typeof FindBar> | null>(null)
 function openFind(mode: FindMode): void {
   if (path.value === null) return
   typewriter.skip()
-  if (mode === 'replace' && view.value === 'preview') setView('split')
+  // First the search, which notes the place in the preview before the view changes.
   find.open(mode)
+  if (mode === 'replace' && view.value === 'preview') setView('split')
   void nextTick(() => findBar.value?.focus())
 }
 
@@ -247,6 +248,12 @@ function openFind(mode: FindMode): void {
 function findStep(direction: 1 | -1): void {
   if (findMode.value) find.step(direction)
   else openFind('find')
+}
+
+/** The editor takes the focus, so that undo takes the replacement back. */
+function replaceAll(): void {
+  find.replaceAll()
+  editor.value?.focus()
 }
 
 function closeFind(): void {
@@ -257,6 +264,27 @@ function closeFind(): void {
 /** How close to the middle the dragged line gets before it settles there, in pixels. */
 const SNAP = 8
 
+/** How long the last reflow of a resize may still scroll the panes, in milliseconds. */
+const REFLOW_MS = 150
+let reflowTimer: ReturnType<typeof setTimeout> | undefined
+
+function beginResize(): void {
+  clearTimeout(reflowTimer)
+  resizing.value = true
+}
+
+function endResize(): void {
+  clearTimeout(reflowTimer)
+  reflowTimer = setTimeout(() => (resizing.value = false), REFLOW_MS)
+}
+
+function centreDivider(): void {
+  if (!path.value) return
+  beginResize()
+  splitWidths.forget(path.value)
+  endResize()
+}
+
 /** Drags the line between editor and preview; the width is kept per file. */
 function startResize(event: PointerEvent): void {
   const handle = event.currentTarget as HTMLElement
@@ -265,7 +293,7 @@ function startResize(event: PointerEvent): void {
   if (!panes || !target) return
   const bounds = panes.getBoundingClientRect()
   const grip = event.clientX - handle.getBoundingClientRect().left
-  resizing.value = true
+  beginResize()
   followPointer(
     event,
     (moved) => {
@@ -274,7 +302,7 @@ function startResize(event: PointerEvent): void {
       splitWidths.set(target, snapped ? 0.5 : width / bounds.width)
     },
     () => {
-      resizing.value = false
+      endResize()
       splitWidths.save()
     }
   )
@@ -495,7 +523,7 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
           role="separator"
           aria-orientation="vertical"
           @pointerdown="startResize"
-          @dblclick="path && splitWidths.forget(path)"
+          @dblclick="centreDivider"
         />
         <PreviewPane
           v-if="view !== 'editor'"
@@ -532,7 +560,7 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
       @step="find.step"
       @go-to="find.goTo"
       @replace="find.replace"
-      @replace-all="find.replaceAll"
+      @replace-all="replaceAll"
       @close="closeFind"
     />
   </div>

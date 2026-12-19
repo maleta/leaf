@@ -7,7 +7,7 @@ import { mermaid } from '@stream-markdown/mermaid'
 import type { Settings } from '../composables/useSettings'
 import { useRenderedSearch } from '../composables/useRenderedSearch'
 import { parseRecords } from '../json-records'
-import type { SearchQuery, SourceMatch } from '../text-search'
+import type { LocatedMatch, SearchQuery } from '../text-search'
 import JsonTree from './JsonTree.vue'
 
 const emit = defineEmits<{ ready: [scroller: HTMLElement] }>()
@@ -26,7 +26,7 @@ const props = defineProps<{
   settings: Settings
   query: SearchQuery | null
   /** The source match to show as active; undefined lets the preview step through its own. */
-  follow?: SourceMatch | null
+  follow?: LocatedMatch | null
 }>()
 
 /** Disabling every CDN module makes the extensions fall back to the bundled
@@ -58,6 +58,9 @@ const documentCode = { lineNumbers: false, languageIcon: false }
 /** The alternative text is for when the image is missing, not a caption. */
 const imageOptions = { caption: false }
 
+/** Room for the longest line number of a plain-text file, in characters. */
+const digits = computed(() => Math.max(2, String(props.source.split('\n').length).length))
+
 const extensions = {
   code: code({ cdnOptions, theme: () => ['github-light', 'github-dark'] as const }),
   math: math({ cdnOptions }),
@@ -66,7 +69,7 @@ const extensions = {
 </script>
 
 <template>
-  <div ref="root" class="preview scroller" :class="verbatim ? 'verbatim' : 'document'" :style="{ fontSize: `${settings.fontScale}rem` }">
+  <div ref="root" class="preview scroller" :class="verbatim ? 'verbatim' : 'document'" :style="{ fontSize: `${settings.fontScale}rem`, '--digits': digits }">
     <div v-if="parseError" class="parse-error" role="alert">
       <span class="parse-error-icon">⚠</span>
       <span><strong>Invalid JSON</strong> {{ parseError }}</span>
@@ -166,11 +169,14 @@ const extensions = {
 
 /* Out of the text flow, the line number cannot be wrapped away from its line. */
 .preview.verbatim :deep([data-stream-markdown='code-line']) {
-  padding-left: 2rem;
+  padding-left: calc(var(--digits) * 1ch + 1rem);
 }
 
 .preview.verbatim :deep([data-stream-markdown='code-line'])::before {
   position: absolute;
   left: 0;
+  width: calc(var(--digits) * 1ch);
+  margin: 0;
+  white-space: nowrap;
 }
 </style>

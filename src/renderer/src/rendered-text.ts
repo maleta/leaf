@@ -9,11 +9,7 @@ const SKIPPED = [
   '[data-stream-markdown="zoom-controls"]',
   // KaTeX's invisible copy of every formula.
   '.katex-mathml',
-  '.line-number',
-  '.index',
-  '.caret',
-  '.count',
-  '.invalid'
+  '.json-tree :is(.line-number, .index, .caret, .count, .invalid)'
 ].join(', ')
 
 /** The visible text of a rendered document, with a line break between blocks. */
