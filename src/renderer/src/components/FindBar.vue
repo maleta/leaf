@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import type { FileMatches, FindMode } from '../composables/useFind'
+import { followPointer } from '../follow-pointer'
 import type { Match, Position } from '../text-search'
 
 const props = defineProps<{
@@ -39,7 +40,7 @@ const status = computed(() => {
     props.activeIndex === null
       ? `${props.total} ${props.total === 1 ? 'match' : 'matches'}`
       : `${props.activeIndex + 1} of ${props.total}`
-  if (!props.mode.everywhere) return count
+  if (props.mode !== 'everywhere') return count
   return `${count} in ${props.files.length} ${props.files.length === 1 ? 'file' : 'files'}`
 })
 
@@ -60,7 +61,7 @@ function excerpt(text: string, match: Match): { before: string; found: string; a
 }
 
 const results = computed(() =>
-  props.mode.everywhere
+  props.mode === 'everywhere'
     ? props.files.map(({ tab, matches }) => ({
         path: tab.path,
         name: tab.name,
@@ -71,6 +72,43 @@ const results = computed(() =>
       }))
     : []
 )
+
+const folded = reactive(new Set<string>())
+
+function toggleFile(path: string): void {
+  if (!folded.delete(path)) folded.add(path)
+}
+
+const HEIGHT_KEY = 'leaf.find-results-height'
+const DEFAULT_HEIGHT = 240
+const MIN_HEIGHT = 72
+/** The share of the window the results may take, so that the document never disappears. */
+const MAX_SHARE = 0.7
+
+const height = ref(Number(localStorage.getItem(HEIGHT_KEY)) || DEFAULT_HEIGHT)
+const resizing = ref(false)
+
+function startResize(event: PointerEvent): void {
+  if (!list.value) return
+  const bottom = event.clientY + list.value.offsetHeight
+  resizing.value = true
+  followPointer(
+    event,
+    (moved) => {
+      const most = window.innerHeight * MAX_SHARE
+      height.value = Math.round(Math.min(most, Math.max(MIN_HEIGHT, bottom - moved.clientY)))
+    },
+    () => {
+      resizing.value = false
+      localStorage.setItem(HEIGHT_KEY, String(height.value))
+    }
+  )
+}
+
+function resetHeight(): void {
+  height.value = DEFAULT_HEIGHT
+  localStorage.removeItem(HEIGHT_KEY)
+}
 
 const list = ref<HTMLElement | null>(null)
 watch(
@@ -95,12 +133,56 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
 
 <template>
   <div class="find" role="search">
+    <template v-if="results.length">
+      <div
+        class="handle"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize results"
+        :data-resizing="resizing"
+        @pointerdown="startResize"
+        @dblclick="resetHeight"
+      />
+      <div
+        ref="list"
+        class="results scroller"
+        :style="{ height: `${height}px`, maxHeight: `${MAX_SHARE * 100}vh` }"
+      >
+        <section v-for="file in results" :key="file.path">
+          <button
+            class="file"
+            :title="file.path"
+            :aria-expanded="!folded.has(file.path)"
+            :data-active="folded.has(file.path) && file.path === activePath && activeMatch !== null"
+            @click="toggleFile(file.path)"
+          >
+            <span class="caret">▸</span>{{ file.name }} <span class="count">{{ file.count }}</span>
+          </button>
+          <template v-if="!folded.has(file.path)">
+            <button
+              v-for="row in file.rows"
+              :key="row.match.from"
+              class="result"
+              :data-active="file.path === activePath && row.match === activeMatch"
+              @click="emit('go-to', file.path, row.match)"
+            >
+              <span class="number">{{ row.match.line }}</span>
+              <span class="text">{{ row.before }}<mark>{{ row.found }}</mark>{{ row.after }}</span>
+            </button>
+            <p v-if="file.count > file.rows.length">
+              {{ file.count - file.rows.length }} more in this file
+            </p>
+          </template>
+        </section>
+      </div>
+    </template>
+
     <div class="line">
       <div class="field">
         <input
           ref="field"
           v-model="query"
-          :placeholder="mode.everywhere ? 'Find in all open files' : 'Find'"
+          :placeholder="mode === 'everywhere' ? 'Find in all open files' : 'Find'"
           aria-label="Find"
           spellcheck="false"
           @keydown.enter.prevent="onEnter"
@@ -139,7 +221,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
       </button>
     </div>
 
-    <div v-if="mode.replacing" class="line">
+    <div v-if="mode !== 'find'" class="line">
       <div class="field">
         <input
           v-model="replacement"
@@ -151,42 +233,46 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
       </div>
       <button class="action" :disabled="!total" @click="emit('replace')">Replace</button>
       <button class="action" :disabled="!total" @click="emit('replace-all')">
-        {{ mode.everywhere ? 'Replace All in Open Files' : 'Replace All' }}
+        {{ mode === 'everywhere' ? 'Replace All in Open Files' : 'Replace All' }}
       </button>
-    </div>
-
-    <div v-if="results.length" ref="list" class="results scroller">
-      <section v-for="file in results" :key="file.path">
-        <h4 :title="file.path">
-          {{ file.name }} <span>{{ file.count }}</span>
-        </h4>
-        <button
-          v-for="row in file.rows"
-          :key="row.match.from"
-          class="result"
-          :data-active="file.path === activePath && row.match === activeMatch"
-          @click="emit('go-to', file.path, row.match)"
-        >
-          <span class="number">{{ row.match.line }}</span>
-          <span class="text">{{ row.before }}<mark>{{ row.found }}</mark>{{ row.after }}</span>
-        </button>
-        <p v-if="file.count > file.rows.length">
-          {{ file.count - file.rows.length }} more in this file
-        </p>
-      </section>
     </div>
   </div>
 </template>
 
 <style scoped>
 .find {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
   flex: none;
   padding: 6px;
   background: var(--chrome);
-  border-bottom: 1px solid var(--chrome-border);
+  border-top: 1px solid var(--chrome-border);
+}
+
+/* The line between the document and the results, with a wider grip than what shows. */
+.handle {
+  position: absolute;
+  inset: -4px 0 auto;
+  z-index: 2;
+  height: 8px;
+  cursor: row-resize;
+}
+
+.handle::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0 auto;
+  height: 3px;
+  background: color-mix(in srgb, var(--text-dim) 55%, transparent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.handle:hover::before,
+.handle[data-resizing='true']::before {
+  opacity: 1;
 }
 
 .line {
@@ -275,20 +361,51 @@ input {
 }
 
 .results {
-  max-height: 34vh;
-  margin: 0 -6px -6px;
-  padding: 2px 6px 6px;
-  border-top: 1px solid var(--chrome-border);
+  margin: -6px -6px 0;
+  padding: 0 6px 6px;
+  border-bottom: 1px solid var(--chrome-border);
 }
 
-h4 {
-  margin: 6px 0 2px;
-  padding: 0 6px;
+/* Stays in sight while its matches scroll by, so a long file can be folded from anywhere in it. */
+.file {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 6px 4px;
+  border: 0;
+  background: var(--chrome);
   font-size: 12px;
   font-weight: 600;
+  text-align: left;
 }
 
-h4 span,
+.file:hover .caret {
+  color: var(--text);
+}
+
+.file[data-active='true'] {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text) 11%, var(--chrome));
+}
+
+.caret {
+  width: 1em;
+  flex: none;
+  color: var(--text-dim);
+  font-size: 0.8em;
+  text-align: center;
+  transition: transform 0.12s ease;
+}
+
+.file[aria-expanded='true'] .caret {
+  transform: rotate(90deg);
+}
+
+.count,
 .results p {
   color: var(--text-dim);
   font-weight: 400;
