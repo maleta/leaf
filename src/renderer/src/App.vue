@@ -27,6 +27,7 @@ const settings = useSettings()
 const treeFolder = ref<string | null>(null)
 const {
   tabs,
+  active,
   path,
   name,
   draft,
@@ -46,8 +47,6 @@ const {
 } = useDocument(() => treeFolder.value)
 
 const view = ref<ViewMode>(settings.defaultView)
-/** The single-pane view that toggling the split returns to. */
-const soloView = ref<Exclude<ViewMode, 'split'>>('preview')
 const splitWidths = useSplitWidths()
 const editorShare = computed(() => splitWidths.share(path.value))
 const settingsOpen = ref(false)
@@ -132,19 +131,20 @@ function newFile(): void {
   void nextTick(() => editor.value?.focus())
 }
 
+/** `firstView` is the layout for a window's first document. */
 function receive(
   document: Document,
   placement: 'tab' | 'replace' = 'tab',
-  draft: string | null = null
+  firstView: ViewMode = settings.defaultView
 ): void {
   if (hasTab(document.path)) return showTab(document.path)
   const isFirstDocument = path.value === null
   scroll.remember(path.value)
-  open(document, placement, draft)
+  open(document, placement)
   // Only a window's first document adopts the default layout; picking another
   // file afterwards keeps whatever the user is working in.
-  if (isFirstDocument) view.value = settings.defaultView
-  typewriterSource.value = draft ?? document.content
+  if (isFirstDocument) view.value = firstView
+  typewriterSource.value = document.content
   // A typewriter run has to start from the top to be worth watching.
   const willType = settings.renderMode === 'typing' && view.value === 'preview'
   void nextTick(() => scroll.restore(document.path, willType))
@@ -180,8 +180,9 @@ function cycleTab(step: number): void {
 
 /** A file opened from Finder is there to be read, so it shows rendered. */
 function receiveOpened({ document, preview }: { document: Document; preview: boolean }): void {
-  receive(document)
+  // First the view: it remembers the reading position of the file still on screen.
   if (preview) setView('preview')
+  receive(document, 'tab', preview ? 'preview' : undefined)
 }
 
 function setView(next: ViewMode): void {
@@ -190,7 +191,6 @@ function setView(next: ViewMode): void {
   // Reflowing into a narrower pane moves the text, so re-anchor afterwards.
   scroll.remember(current)
   view.value = next
-  if (next !== 'split') soloView.value = next
   if (next !== 'preview') typewriter.skip()
   if (next === 'preview') {
     editorPane.value = null
@@ -203,7 +203,11 @@ function setView(next: ViewMode): void {
   if (current) void nextTick(() => scroll.restore(current))
 }
 
-const toggleView = (): void => setView(view.value === 'split' ? soloView.value : 'split')
+/** Out of the split view a new file goes back to being written, any other to being read. */
+function toggleView(): void {
+  if (view.value !== 'split') setView('split')
+  else setView(active.value?.isNew ? 'editor' : 'preview')
+}
 
 /** Drags the line between editor and preview; the width is kept per file. */
 function startResize(event: PointerEvent): void {
@@ -235,7 +239,9 @@ async function saveKeepingWidth(write: () => Promise<void>): Promise<void> {
 }
 
 function replay(): void {
+  const current = path.value
   setView('preview')
+  if (current) void nextTick(() => scroll.restore(current, true))
   typewriterSource.value = draft.value
   typewriter.restart()
 }
@@ -282,7 +288,9 @@ const session = (): WindowSession => ({
   tabs: tabs.value.map((tab) => ({
     path: tab.path,
     name: tab.name,
-    draft: isUntitled(tab.path) || isTabDirty(tab) ? tab.draft : null
+    ...(isUntitled(tab.path) || isTabDirty(tab)
+      ? { draft: tab.draft, base: tab.onDisk }
+      : { draft: null })
   })),
   active: path.value,
   view: view.value
@@ -325,10 +333,14 @@ onMounted(() => {
   media.addEventListener('change', onScheme)
 
   void window.mdPreview.restore().then((saved) => {
-    saved.tabs.forEach(({ document, draft }) => receive(document, 'tab', draft))
+    saved.tabs.forEach(({ document, draft, conflict }) => {
+      open(document, 'tab', draft)
+      if (conflict) applyExternal(conflict)
+    })
     if (saved.view) setView(saved.view)
     if (saved.active) showTab(saved.active)
     saved.opened.forEach((document) => receiveOpened({ document, preview: true }))
+    if (saved.newFile) newFile()
     restored = true
   })
   // Keystrokes still inside the debounce when the window closes.

@@ -2,6 +2,8 @@ import { computed, ref, watch, type ComputedRef, type Ref, type WritableComputed
 import { isUntitled, UNTITLED, type Document } from '../../../shared/types'
 
 export interface Tab {
+  /** Began as a new file in Leaf, saved since or not. */
+  isNew: boolean
   path: string
   name: string
   onDisk: string
@@ -13,6 +15,7 @@ export interface Tab {
 
 export interface DocumentStore {
   tabs: Ref<Tab[]>
+  active: ComputedRef<Tab | null>
   path: ComputedRef<string | null>
   name: ComputedRef<string>
   draft: WritableComputedRef<string>
@@ -70,6 +73,7 @@ export function useDocument(newFileFolder: () => string | null): DocumentStore {
   const hasTab = (path: string): boolean => find(path) !== undefined
 
   const fresh = (document: Document, draft: string | null): Tab => ({
+    isNew: isUntitled(document.path),
     path: document.path,
     name: document.name,
     onDisk: document.content,
@@ -164,6 +168,7 @@ export function useDocument(newFileFolder: () => string | null): DocumentStore {
 
   return {
     tabs,
+    active,
     path,
     name,
     draft,
