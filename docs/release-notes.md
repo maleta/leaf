@@ -16,7 +16,12 @@ Leaf opens a Markdown file straight from Finder and renders it instantly, with a
 
 - macOS no longer reports the downloaded app as damaged.
 - `⌘Z` after a change of tab no longer puts the text of the previous file into the current one.
-- A file with Windows line endings is no longer marked as edited when you open it in the editor.
+- `⌘S` no longer writes over a change from another program that you have not seen.
+- `⌘R` asks before it discards unsaved edits.
+- A file with Windows line endings keeps them, and it is no longer marked as edited when you open it in the editor.
+- Leaf does not save over a file that is not UTF-8. Before, a save damaged letters such as `č` and `š` in such a file.
+- If Leaf cannot open or save a file, it shows a message.
+- Line numbers above 99 are readable.
 
 ### Install
 

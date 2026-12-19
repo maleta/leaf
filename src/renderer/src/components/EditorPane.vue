@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Compartment, EditorState, StateEffect, type Extension } from '@codemirror/state'
+import {
+  Compartment,
+  EditorState,
+  StateEffect,
+  type ChangeSpec,
+  type Extension
+} from '@codemirror/state'
 import {
   Decoration,
   EditorView,
@@ -56,6 +62,7 @@ const highlight = HighlightStyle.define([
 ])
 
 const language = new Compartment()
+const appearance = new Compartment()
 
 /** Markdown is bundled; other grammars load on demand, and plain text has none. */
 async function loadLanguage(fileName: string): Promise<Extension> {
@@ -143,8 +150,45 @@ const theme = (isDark: boolean): Extension =>
 
 /** Set while the document is brought in line with `modelValue`, which is no edit to report back. */
 let receiving = false
+/** The text last reported, to recognise it when it comes back as `modelValue`. */
+let reported: string | null = null
+/** What ends the lines of the file; inside the editor it is always \n. */
+let lineBreak = '\n'
+
+/** The more common line ending, which a file that mixes them gets throughout once it is edited. */
+function lineBreakOf(text: string): string {
+  const all = text.split('\n').length - 1
+  const windows = text.split('\r\n').length - 1
+  return windows > all - windows ? '\r\n' : '\n'
+}
+
+/** The one change that turns a text into another; `at` is where the text starts in the document. */
+function difference(text: string, next: string, at: number): ChangeSpec {
+  const shortest = Math.min(text.length, next.length)
+  let start = 0
+  while (start < shortest && text[start] === next[start]) start++
+  let end = 0
+  while (end < shortest - start && text.at(-1 - end) === next.at(-1 - end)) end++
+  return { from: at + start, to: at + text.length - end, insert: next.slice(start, next.length - end) }
+}
+
+/** Goes line by line while the lines pair up, so that what lies between two replacements stays put. */
+function differences(text: string, next: string): ChangeSpec[] {
+  const lines = text.split('\n')
+  const nextLines = next.split('\n')
+  if (lines.length !== nextLines.length) return [difference(text, next, 0)]
+  const changes: ChangeSpec[] = []
+  let at = 0
+  lines.forEach((line, index) => {
+    if (line !== nextLines[index]) changes.push(difference(line, nextLines[index], at))
+    at += line.length + 1
+  })
+  return changes
+}
 
 function createState(): EditorState {
+  reported = null
+  lineBreak = lineBreakOf(props.modelValue)
   return EditorState.create({
     doc: props.modelValue,
     extensions: [
@@ -155,10 +199,12 @@ function createState(): EditorState {
       language.of([]),
       syntaxHighlighting(highlight),
       EditorView.lineWrapping,
-      theme(props.isDark),
+      appearance.of(theme(props.isDark)),
       searchHighlight,
       EditorView.updateListener.of((update) => {
-        if (update.docChanged && !receiving) emit('update:modelValue', update.state.doc.toString())
+        if (!update.docChanged || receiving) return
+        reported = update.state.doc.sliceString(0, undefined, lineBreak)
+        emit('update:modelValue', reported)
       })
     ]
   })
@@ -175,7 +221,10 @@ function build(): void {
 onMounted(build)
 onBeforeUnmount(() => view?.destroy())
 
-watch(() => props.isDark, build)
+watch(
+  () => props.isDark,
+  (isDark) => view?.dispatch({ effects: appearance.reconfigure(theme(isDark)) })
+)
 watch(() => props.fileName, applyLanguage)
 
 watch(
@@ -188,24 +237,18 @@ watch(
       void applyLanguage()
       return
     }
+    if (value === reported) return
+    reported = null
+    lineBreak = lineBreakOf(value)
     const current = view.state.doc.toString()
-    if (value === current) return
-    // The editor holds \n line endings whatever the file uses.
     const next = value.replace(/\r\n?/g, '\n')
-    // Changing only what differs keeps the cursor and the scroll position across a replace.
-    const shortest = Math.min(current.length, next.length)
-    let start = 0
-    while (start < shortest && current[start] === next[start]) start++
-    let end = 0
-    while (end < shortest - start && current.at(-1 - end) === next.at(-1 - end)) end++
+    if (next === current) return
+    // Changing only what differs keeps the cursor and the scroll position across a replace. A
+    // selection would stretch over the changes, for the next key to delete.
+    const changes = view.state.changes(differences(current, next))
+    const cursor = changes.mapPos(view.state.selection.main.head, -1)
     receiving = true
-    view.dispatch({
-      changes: {
-        from: start,
-        to: current.length - end,
-        insert: next.slice(start, next.length - end)
-      }
-    })
+    view.dispatch({ changes, selection: { anchor: cursor } })
     receiving = false
   }
 )

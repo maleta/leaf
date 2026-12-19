@@ -273,7 +273,7 @@
   transition: opacity 120ms ease;
 }
 
-.document .stream-markdown [data-stream-markdown='code-block']:is(:hover, :focus-within) > .code-block-header {
+.document .stream-markdown [data-stream-markdown='code-block']:is(:hover, :has(:focus-visible)) > .code-block-header {
   opacity: 1;
 }
 
@@ -299,12 +299,19 @@
   background: transparent;
 }
 
+/* Keeps a small diagram clear of the buttons in the corner. The library sets its height inline. */
+.document .stream-markdown [data-stream-markdown='mermaid-previewer'] {
+  display: grid;
+  align-content: center;
+  min-height: 8em !important;
+}
+
 .document .stream-markdown [data-stream-markdown='zoom-controls'] {
   opacity: 0;
   transition: opacity 120ms ease;
 }
 
-.document .stream-markdown [data-stream-markdown='zoom-container']:is(:hover, :focus-within) [data-stream-markdown='zoom-controls'] {
+.document .stream-markdown [data-stream-markdown='zoom-container']:is(:hover, :has(:focus-visible)) [data-stream-markdown='zoom-controls'] {
   opacity: 1;
 }
 
@@ -360,19 +367,23 @@
 }
 
 .document .stream-markdown [data-stream-markdown='table-controls'] {
+  /* In the gap above the table; a table narrower than its buttons lets them run on to the right. */
   position: absolute;
-  top: 0;
-  right: 0;
+  bottom: 100%;
+  left: 0;
   z-index: 1;
-  width: auto;
-  padding-left: 8px;
-  background: var(--surface);
+  width: max-content;
+  min-width: 100%;
   opacity: 0;
   transition: opacity 120ms ease;
 }
 
-.document .stream-markdown [data-stream-markdown='table-wrapper']:is(:hover, :focus-within) > [data-stream-markdown='table-controls'] {
+.document .stream-markdown [data-stream-markdown='table-wrapper']:is(:hover, :has(:focus-visible)) > [data-stream-markdown='table-controls'] {
   opacity: 1;
+}
+
+.document .stream-markdown [data-stream-markdown='table-controls'] button {
+  padding: 4px;
 }
 
 /* Images, which run in the line like any other inline content */

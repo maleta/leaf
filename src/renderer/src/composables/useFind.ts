@@ -1,13 +1,14 @@
 import { computed, nextTick, reactive, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { ViewMode } from '../../../shared/types'
 import {
+  counterpart,
   findMatches,
   firstMatchFrom,
   replaceMatches,
+  type LocatedMatch,
   type Match,
   type Position,
-  type SearchQuery,
-  type SourceMatch
+  type SearchQuery
 } from '../text-search'
 import type { Tab } from './useDocument'
 
@@ -29,6 +30,8 @@ export interface EditorSearch {
 export interface PreviewSearch {
   total: number
   active: number | null
+  mark: () => boolean
+  locate: () => LocatedMatch | null
   seek: () => void
   step: (direction: 1 | -1) => void
   reveal: () => void
@@ -58,7 +61,7 @@ export interface Find {
   matches: ComputedRef<Match[]>
   activeMatch: ComputedRef<Match | null>
   /** The match the preview mirrors; undefined while it searches its own rendered text. */
-  followed: ComputedRef<SourceMatch | null | undefined>
+  followed: ComputedRef<LocatedMatch | null | undefined>
   total: ComputedRef<number>
   activeIndex: ComputedRef<number | null>
   open: (mode: FindMode) => void
@@ -77,7 +80,12 @@ export function useFind({ tabs, path, view, editor, preview, showTab, cancelRest
   const mode = ref<FindMode | null>(null)
   const query = reactive<SearchQuery>({ text: '', matchCase: false })
   const replacement = ref('')
-  const place = ref<(Position & { path: string }) | null>(null)
+  type Place = Position & { path: string }
+  const place = ref<Place | null>(null)
+  /** Where a changed query is looked up from: where the search was opened, or last stepped to. */
+  let origin: Place | null = null
+  /** The search was called up from the preview and has yet to find its place in the source. */
+  let fromPreview = false
 
   const searching = computed(() => (mode.value && query.text ? { ...query } : null))
   const inSource = computed(() => view.value !== 'preview' || mode.value !== 'find')
@@ -149,10 +157,29 @@ export function useFind({ tabs, path, view, editor, preview, showTab, cancelRest
     return editor.value?.cursor() ?? { line: 1, column: 0 }
   }
 
+  /** The source match for the one the reader had in front of them in the preview. */
+  function placeInPreview(): Position | null {
+    const seen = preview.value?.locate()
+    const text = tabs.value.find((tab) => tab.path === path.value)?.draft
+    const index = seen && text !== undefined ? counterpart(seen, text, matches.value) : null
+    return index === null ? null : matches.value[index]
+  }
+
+  function findOrigin(): Position {
+    if (origin?.path === path.value) return origin
+    const seen = fromPreview ? placeInPreview() : null
+    const { line, column } = seen ?? start()
+    // Nothing to go by in the preview yet, so the next query gets another try.
+    if (path.value !== null && (seen || !fromPreview)) origin = { path: path.value, line, column }
+    return { line, column }
+  }
+
   const indexFrom = (position: Position): number =>
     before.value + firstMatchFrom(matches.value, position)
 
   function step(direction: 1 | -1): void {
+    origin = null
+    fromPreview = false
     if (!inSource.value) return preview.value?.step(direction)
     if (!total.value) return
     if (activeIndex.value !== null) return goToIndex(activeIndex.value + direction)
@@ -164,6 +191,8 @@ export function useFind({ tabs, path, view, editor, preview, showTab, cancelRest
     // From inside the search fields the search carries on where it is.
     if (!(document.activeElement instanceof HTMLInputElement)) {
       place.value = null
+      origin = null
+      fromPreview = preview.value?.mark() || view.value === 'preview'
       if (selected && !/[\r\n]/.test(selected)) query.text = selected
     }
     mode.value = next
@@ -176,6 +205,7 @@ export function useFind({ tabs, path, view, editor, preview, showTab, cancelRest
     tab.draft = tab.draft.slice(0, match.from) + replacement.value + tab.draft.slice(match.to)
     const after = { line: match.line, column: match.column + replacement.value.length }
     place.value = { path: tab.path, ...after }
+    origin = null
     if (total.value) goToIndex(indexFrom(after))
   }
 
@@ -194,14 +224,15 @@ export function useFind({ tabs, path, view, editor, preview, showTab, cancelRest
     searching,
     async (wanted) => {
       if (!wanted || mode.value === 'everywhere') return
-      if (inSource.value) {
-        if (total.value) goToIndex(indexFrom(start()))
-        return
-      }
       // The preview only starts reading its text once this update is through.
       await nextTick()
-      cancelRestore()
-      preview.value?.seek()
+      if (searching.value !== wanted) return
+      if (!inSource.value) {
+        cancelRestore()
+        preview.value?.seek()
+        return
+      }
+      if (total.value) goToIndex(indexFrom(findOrigin()))
     },
     { flush: 'post' }
   )

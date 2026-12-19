@@ -75,6 +75,13 @@ const results = computed(() =>
 
 const folded = reactive(new Set<string>())
 
+/** The active match has no row of its own, in a folded file or past the rows that are listed. */
+function activeUnlisted(file: { path: string; rows: { match: Match }[] }): boolean {
+  const { activeMatch } = props
+  if (!activeMatch) return false
+  return folded.has(file.path) || !file.rows.some(({ match }) => match === activeMatch)
+}
+
 function toggleFile(path: string): void {
   if (!folded.delete(path)) folded.add(path)
 }
@@ -84,6 +91,8 @@ const DEFAULT_HEIGHT = 240
 const MIN_HEIGHT = 72
 /** The share of the window the results may take, so that the document never disappears. */
 const MAX_SHARE = 0.7
+/** Height kept for the toolbar, the search fields and a few lines of the document, in pixels. */
+const RESERVED = 232
 
 const height = ref(Number(localStorage.getItem(HEIGHT_KEY)) || DEFAULT_HEIGHT)
 const resizing = ref(false)
@@ -95,7 +104,7 @@ function startResize(event: PointerEvent): void {
   followPointer(
     event,
     (moved) => {
-      const most = window.innerHeight * MAX_SHARE
+      const most = Math.min(window.innerHeight * MAX_SHARE, window.innerHeight - RESERVED)
       height.value = Math.round(Math.min(most, Math.max(MIN_HEIGHT, bottom - moved.clientY)))
     },
     () => {
@@ -121,8 +130,15 @@ function onEnter(event: KeyboardEvent): void {
   if (!event.isComposing) emit('step', event.shiftKey ? -1 : 1)
 }
 
+function onEnterReplacement(event: KeyboardEvent): void {
+  if (event.shiftKey) onEnter(event)
+  else if (!event.isComposing) emit('replace')
+}
+
 function onEscape(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && !event.isComposing) emit('close')
+  if (event.key !== 'Escape' || event.isComposing) return
+  // A code block or table shown full screen closes first.
+  if (!document.querySelector('[data-stream-markdown="modal-body"]')) emit('close')
 }
 onMounted(() => {
   focus()
@@ -146,14 +162,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
       <div
         ref="list"
         class="results scroller"
-        :style="{ height: `${height}px`, maxHeight: `${MAX_SHARE * 100}vh` }"
+        :style="{
+          height: `${height}px`,
+          maxHeight: `min(${MAX_SHARE * 100}vh, 100vh - ${RESERVED}px)`
+        }"
       >
         <section v-for="file in results" :key="file.path">
           <button
             class="file"
             :title="file.path"
             :aria-expanded="!folded.has(file.path)"
-            :data-active="folded.has(file.path) && file.path === activePath && activeMatch !== null"
+            :data-active="file.path === activePath && activeUnlisted(file)"
             @click="toggleFile(file.path)"
           >
             <span class="caret">▸</span>{{ file.name }} <span class="count">{{ file.count }}</span>
@@ -228,7 +247,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
           placeholder="Replace with"
           aria-label="Replace with"
           spellcheck="false"
-          @keydown.enter.prevent="!$event.isComposing && emit('replace')"
+          @keydown.enter.prevent="onEnterReplacement"
         />
       </div>
       <button class="action" :disabled="!total" @click="emit('replace')">Replace</button>
@@ -418,6 +437,8 @@ input {
 }
 
 .result {
+  /* The file's name sticks to the top of the list and would cover the row. */
+  scroll-margin-top: 28px;
   display: flex;
   gap: 10px;
   width: 100%;

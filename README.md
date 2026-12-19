@@ -117,7 +117,8 @@ window. `⌘F` searches the pane you are looking at. In the rendered view it fin
 text as you read it, across bold and links and without stopping at a URL you cannot
 see; a JSON tree opens the branches that hold a match. With the editor open it
 searches the source and the preview follows along. `↩` and `⇧↩`, or `⌘G` and `⇧⌘G`,
-step through the matches, `Aa` makes the search case-sensitive and `esc` closes it.
+step through the matches, `Aa` makes the search case-sensitive and `esc` closes it. The labels of a
+diagram are found once it has been on screen, since that is when it is drawn.
 
 `⌥⌘F` adds a replacement and brings the editor up, since replacing edits the source.
 
@@ -126,7 +127,8 @@ matches per file. A click on a file's name folds its matches. The top edge of th
 list can be dragged to change its height, and a double-click there resets it.
 
 Replacing never saves: changed tabs get their unsaved dot, and `⌘S` writes each one.
-`⌘Z` takes back a replacement in the file you are in, until you switch to another tab.
+`⌘Z` in the editor takes a replacement back, for the file it shows and until you close
+the editor or switch to another tab.
 
 ### File tree
 
@@ -151,7 +153,12 @@ only decides how a window's first document opens.
 
 Editing a file elsewhere updates the preview live. If the file changes on disk
 while you have unsaved edits, a bar offers you both versions instead of picking
-for you.
+for you. `⌘S` looks at the disk first, so it never writes over a change you have not
+seen, and `⌘R` asks before it drops unsaved edits.
+
+Leaf reads and writes UTF-8 and keeps a file's line endings. A file in another encoding
+opens with `�` in place of some characters, and `⌘S` refuses to save over it; Save As
+writes your version to a new file.
 
 ## Settings
 
