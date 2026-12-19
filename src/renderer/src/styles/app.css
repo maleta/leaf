@@ -12,6 +12,8 @@
   --active: rgba(0, 0, 0, 0.11);
   --active-hover: rgba(0, 0, 0, 0.17);
   --accent-hover: #2559d8;
+  --find-match: rgba(255, 204, 0, 0.35);
+  --find-active: #ff9f2e;
   --syntax-heading: #1b4ac4;
   --syntax-strong: #8a4b00;
   --syntax-code: #0b7a63;
@@ -35,6 +37,8 @@
   --active: rgba(255, 255, 255, 0.14);
   --active-hover: rgba(255, 255, 255, 0.22);
   --accent-hover: #7ba3ff;
+  --find-match: rgba(255, 204, 0, 0.28);
+  --find-active: #f08c1a;
   --syntax-heading: #8fb3ff;
   --syntax-strong: #e0a860;
   --syntax-code: #6fd7bd;
@@ -141,6 +145,18 @@ button {
 
 .scroller:hover {
   scrollbar-color: var(--chrome-border) transparent;
+}
+
+/* The preview marks its matches through the highlight registry, the editor through classes. */
+::highlight(find-match),
+.find-match {
+  background-color: var(--find-match);
+}
+
+::highlight(find-active),
+.find-match.find-active {
+  background-color: var(--find-active);
+  color: #1c1d21;
 }
 
 /* Only the preview's own root: the library's fullscreen views carry the same class and need their background. */

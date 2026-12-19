@@ -5,7 +5,9 @@ import { code } from '@stream-markdown/code'
 import { math } from '@stream-markdown/math'
 import { mermaid } from '@stream-markdown/mermaid'
 import type { Settings } from '../composables/useSettings'
+import { useRenderedSearch } from '../composables/useRenderedSearch'
 import { parseRecords } from '../json-records'
+import type { SearchQuery, SourceMatch } from '../text-search'
 import JsonTree from './JsonTree.vue'
 
 const emit = defineEmits<{ ready: [scroller: HTMLElement] }>()
@@ -22,6 +24,9 @@ const props = defineProps<{
   isDark: boolean
   streaming: boolean
   settings: Settings
+  query: SearchQuery | null
+  /** The source match to show as active; undefined lets the preview step through its own. */
+  follow?: SourceMatch | null
 }>()
 
 /** Disabling every CDN module makes the extensions fall back to the bundled
@@ -40,6 +45,13 @@ const parseError = computed(() => {
   return props.language === 'json' && first && 'error' in first ? first.error : null
 })
 const showTree = computed(() => structured.value && parseError.value === null)
+
+const search = useRenderedSearch(root, {
+  query: () => props.query,
+  follow: () => props.follow,
+  records: () => (showTree.value ? records.value : null)
+})
+defineExpose(search)
 
 const extensions = {
   code: code({ cdnOptions, theme: () => ['github-light', 'github-dark'] as const }),

@@ -1,19 +1,34 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
-import { EditorView, keymap, highlightActiveLine, lineNumbers } from '@codemirror/view'
+import { Compartment, EditorState, StateEffect, type Extension } from '@codemirror/state'
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  keymap,
+  highlightActiveLine,
+  lineNumbers,
+  type DecorationSet,
+  type ViewUpdate
+} from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { HighlightStyle, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { textLanguage } from '../../../shared/types'
+import type { Match, Position } from '../text-search'
 
 const props = defineProps<{
   modelValue: string
+  /** Identifies the document; another one gets an undo history of its own. */
+  tabId: number
   fileName: string
   isDark: boolean
   fontScale: number
+  /** Search results to highlight, in document order. */
+  matches: Match[]
+  activeMatch: Match | null
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -57,6 +72,49 @@ async function applyLanguage(): Promise<void> {
   view.dispatch({ effects: language.reconfigure(extension) })
 }
 
+const matchesChanged = StateEffect.define<null>()
+
+/** Only the matches on screen are decorated, so a common word in a long file stays cheap. */
+function visibleMatches({ visibleRanges, state: { doc } }: EditorView): DecorationSet {
+  const marks = visibleRanges.flatMap(({ from, to }) => {
+    const first = doc.lineAt(from).number
+    const last = doc.lineAt(to).number
+    return props.matches.flatMap((match) => {
+      if (match.line < first || match.line > last) return []
+      const start = doc.line(match.line).from + match.column
+      const end = start + match.to - match.from
+      if (end < from || start > to) return []
+      const name = match === props.activeMatch ? 'find-match find-active' : 'find-match'
+      return Decoration.mark({ class: name }).range(start, end)
+    })
+  })
+  return Decoration.set(marks, true)
+}
+
+const searchHighlight = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+
+    constructor(view: EditorView) {
+      this.decorations = visibleMatches(view)
+    }
+
+    update(update: ViewUpdate): void {
+      // The matches for an edited text arrive with the next render; until then the old ones move along.
+      if (update.docChanged) this.decorations = this.decorations.map(update.changes)
+      else if (
+        update.viewportChanged ||
+        update.transactions.some((transaction) =>
+          transaction.effects.some((effect) => effect.is(matchesChanged))
+        )
+      ) {
+        this.decorations = visibleMatches(update.view)
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations }
+)
+
 const theme = (isDark: boolean): Extension =>
   EditorView.theme(
     {
@@ -83,28 +141,34 @@ const theme = (isDark: boolean): Extension =>
     { dark: isDark }
   )
 
+/** Set while the document is brought in line with `modelValue`, which is no edit to report back. */
+let receiving = false
+
+function createState(): EditorState {
+  return EditorState.create({
+    doc: props.modelValue,
+    extensions: [
+      lineNumbers(),
+      history(),
+      highlightActiveLine(),
+      // Ctrl-H deletes backward on macOS, but here it opens find and replace.
+      keymap.of([...defaultKeymap.filter(({ mac }) => mac !== 'Ctrl-h'), ...historyKeymap]),
+      language.of([]),
+      syntaxHighlighting(highlight),
+      EditorView.lineWrapping,
+      theme(props.isDark),
+      searchHighlight,
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged && !receiving) emit('update:modelValue', update.state.doc.toString())
+      })
+    ]
+  })
+}
+
 function build(): void {
   if (!host.value) return
   view?.destroy()
-  view = new EditorView({
-    parent: host.value,
-    state: EditorState.create({
-      doc: props.modelValue,
-      extensions: [
-        lineNumbers(),
-        history(),
-        highlightActiveLine(),
-        keymap.of([...defaultKeymap, ...historyKeymap]),
-        language.of([]),
-        syntaxHighlighting(highlight),
-        EditorView.lineWrapping,
-        theme(props.isDark),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) emit('update:modelValue', update.state.doc.toString())
-        })
-      ]
-    })
-  })
+  view = new EditorView({ parent: host.value, state: createState() })
   emit('ready', view.scrollDOM)
   void applyLanguage()
 }
@@ -116,14 +180,61 @@ watch(() => props.isDark, build)
 watch(() => props.fileName, applyLanguage)
 
 watch(
-  () => props.modelValue,
-  (value) => {
-    if (!view || value === view.state.doc.toString()) return
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })
+  () => [props.modelValue, props.tabId] as const,
+  ([value, tabId], [, previousId]) => {
+    if (!view) return
+    if (tabId !== previousId) {
+      // With a shared history, undo would bring the previous file's text into this one.
+      view.setState(createState())
+      void applyLanguage()
+      return
+    }
+    const current = view.state.doc.toString()
+    if (value === current) return
+    // The editor holds \n line endings whatever the file uses.
+    const next = value.replace(/\r\n?/g, '\n')
+    // Changing only what differs keeps the cursor and the scroll position across a replace.
+    const shortest = Math.min(current.length, next.length)
+    let start = 0
+    while (start < shortest && current[start] === next[start]) start++
+    let end = 0
+    while (end < shortest - start && current.at(-1 - end) === next.at(-1 - end)) end++
+    receiving = true
+    view.dispatch({
+      changes: {
+        from: start,
+        to: current.length - end,
+        insert: next.slice(start, next.length - end)
+      }
+    })
+    receiving = false
   }
 )
 
-defineExpose({ focus: () => view?.focus() })
+watch(
+  () => [props.matches, props.activeMatch],
+  () => view?.dispatch({ effects: matchesChanged.of(null) }),
+  { flush: 'post' }
+)
+
+function cursor(): Position {
+  if (!view) return { line: 1, column: 0 }
+  const { from } = view.state.selection.main
+  const line = view.state.doc.lineAt(from)
+  return { line: line.number, column: from - line.from }
+}
+
+/** Selects a match and scrolls to it, leaving the focus where it is. */
+function reveal(match: Match): void {
+  if (!view) return
+  const from = view.state.doc.line(match.line).from + match.column
+  view.dispatch({
+    selection: { anchor: from, head: from + match.to - match.from },
+    effects: EditorView.scrollIntoView(from, { y: 'nearest', yMargin: 100 })
+  })
+}
+
+defineExpose({ focus: () => view?.focus(), cursor, reveal })
 </script>
 
 <template>
