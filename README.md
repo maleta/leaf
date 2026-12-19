@@ -72,8 +72,9 @@ To uninstall: delete the app, and `~/Library/Application Support/Leaf`
 | Next / previous tab | `⌃Tab` / `⌃⇧Tab` |
 | Toggle file tree | `⌘B` |
 | Toggle split editor | `⌘E` |
-| Find / find and replace | `⌘F` / `⌃H` |
-| The same in all open files | `⇧⌘F` / `⌃⇧H` |
+| Find / find and replace | `⌘F` / `⌥⌘F` |
+| Next / previous match | `⌘G` / `⇧⌘G` |
+| Find and replace in all open files | `⇧⌘F` |
 | Save / Save As | `⌘S` / `⇧⌘S` |
 | Reload from disk | `⌘R` |
 | Settings | `⌘,` |
@@ -111,17 +112,21 @@ Finder opens in a new tab beside the restored ones, in the rendered view.
 
 ### Find and replace
 
-`⌘F` searches the pane you are looking at. In the rendered view it finds the text
-as you read it, across bold and links and without stopping at a URL you cannot
+The shortcuts are the ones of Sublime Text, and the search sits at the bottom of the
+window. `⌘F` searches the pane you are looking at. In the rendered view it finds the
+text as you read it, across bold and links and without stopping at a URL you cannot
 see; a JSON tree opens the branches that hold a match. With the editor open it
-searches the source and the preview follows along. `↩` and `⇧↩` step through the
-matches, `Aa` makes the search case-sensitive and `esc` closes it.
+searches the source and the preview follows along. `↩` and `⇧↩`, or `⌘G` and `⇧⌘G`,
+step through the matches, `Aa` makes the search case-sensitive and `esc` closes it.
 
-`⌃H` adds a replacement and brings the editor up, since replacing edits the source.
-With `⇧` held, both work on every file open in the window's tabs and list the
-matches per file. Replacing never saves: changed tabs get their unsaved dot, and
-`⌘S` writes each one. `⌘Z` takes back a replacement in the file you are in, until
-you switch to another tab.
+`⌥⌘F` adds a replacement and brings the editor up, since replacing edits the source.
+
+`⇧⌘F` finds and replaces in every file open in the window's tabs, and lists the
+matches per file. A click on a file's name folds its matches. The top edge of the
+list can be dragged to change its height, and a double-click there resets it.
+
+Replacing never saves: changed tabs get their unsaved dot, and `⌘S` writes each one.
+`⌘Z` takes back a replacement in the file you are in, until you switch to another tab.
 
 ### File tree
 

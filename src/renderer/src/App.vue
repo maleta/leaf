@@ -15,6 +15,7 @@ import { useSyncScroll } from './composables/useSyncScroll'
 import { useScrollMemory } from './composables/useScrollMemory'
 import { useSplitWidths } from './composables/useSplitWidths'
 import { useFind, type FindMode } from './composables/useFind'
+import { followPointer } from './follow-pointer'
 import {
   isOpenable,
   isUntitled,
@@ -236,9 +237,15 @@ const findBar = ref<InstanceType<typeof FindBar> | null>(null)
 function openFind(mode: FindMode): void {
   if (path.value === null) return
   typewriter.skip()
-  if (mode.replacing && view.value === 'preview') setView('split')
+  if (mode === 'replace' && view.value === 'preview') setView('split')
   find.open(mode)
   void nextTick(() => findBar.value?.focus())
+}
+
+/** Steps through the matches from anywhere, or opens the search when it is closed. */
+function findStep(direction: 1 | -1): void {
+  if (findMode.value) find.step(direction)
+  else openFind('find')
 }
 
 function closeFind(): void {
@@ -255,26 +262,21 @@ function startResize(event: PointerEvent): void {
   const panes = handle.parentElement
   const target = path.value
   if (!panes || !target) return
-  event.preventDefault()
-  handle.setPointerCapture(event.pointerId)
   const bounds = panes.getBoundingClientRect()
   const grip = event.clientX - handle.getBoundingClientRect().left
   resizing.value = true
-  const move = (moved: PointerEvent): void => {
-    const width = moved.clientX - grip - bounds.left
-    const snapped = Math.abs(width - bounds.width / 2) <= SNAP
-    splitWidths.set(target, snapped ? 0.5 : width / bounds.width)
-  }
-  const end = (): void => {
-    resizing.value = false
-    handle.removeEventListener('pointermove', move)
-    handle.removeEventListener('pointerup', end)
-    handle.removeEventListener('pointercancel', end)
-    splitWidths.save()
-  }
-  handle.addEventListener('pointermove', move)
-  handle.addEventListener('pointerup', end)
-  handle.addEventListener('pointercancel', end)
+  followPointer(
+    event,
+    (moved) => {
+      const width = moved.clientX - grip - bounds.left
+      const snapped = Math.abs(width - bounds.width / 2) <= SNAP
+      splitWidths.set(target, snapped ? 0.5 : width / bounds.width)
+    },
+    () => {
+      resizing.value = false
+      splitWidths.save()
+    }
+  )
 }
 
 /** Saving an untitled file gives it a path, and its split width goes along. */
@@ -301,10 +303,11 @@ const COMMANDS: Record<MenuCommand, () => void> = {
   open: openDialog,
   save: () => void saveKeepingWidth(save),
   'save-as': () => void saveKeepingWidth(saveAs),
-  find: () => openFind({ replacing: false, everywhere: false }),
-  replace: () => openFind({ replacing: true, everywhere: false }),
-  'find-everywhere': () => openFind({ replacing: false, everywhere: true }),
-  'replace-everywhere': () => openFind({ replacing: true, everywhere: true }),
+  find: () => openFind('find'),
+  'find-next': () => findStep(1),
+  'find-previous': () => findStep(-1),
+  replace: () => openFind('replace'),
+  'find-everywhere': () => openFind('everywhere'),
   'toggle-split': toggleView,
   'toggle-settings': () => (settingsOpen.value = !settingsOpen.value),
   'toggle-tree': () => (treeOpen.value = !treeOpen.value),
@@ -450,25 +453,6 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
       <button @click="resolveConflict('mine')">Keep mine</button>
     </div>
 
-    <FindBar
-      v-if="findMode && path !== null"
-      ref="findBar"
-      v-model:query="findQuery.text"
-      v-model:match-case="findQuery.matchCase"
-      v-model:replacement="replacement"
-      :mode="findMode"
-      :total="find.total.value"
-      :active-index="find.activeIndex.value"
-      :files="find.files.value"
-      :active-path="path"
-      :active-match="find.activeMatch.value"
-      @step="find.step"
-      @go-to="find.goTo"
-      @replace="find.replace"
-      @replace-all="find.replaceAll"
-      @close="closeFind"
-    />
-
     <main class="body">
       <FileTree
         v-if="treeOpen"
@@ -526,6 +510,25 @@ onBeforeUnmount(() => disposers.forEach((dispose) => dispose()))
 
       <SettingsPanel v-if="settingsOpen" :settings="settings" @close="settingsOpen = false" />
     </main>
+
+    <FindBar
+      v-if="findMode && path !== null"
+      ref="findBar"
+      v-model:query="findQuery.text"
+      v-model:match-case="findQuery.matchCase"
+      v-model:replacement="replacement"
+      :mode="findMode"
+      :total="find.total.value"
+      :active-index="find.activeIndex.value"
+      :files="find.files.value"
+      :active-path="path"
+      :active-match="find.activeMatch.value"
+      @step="find.step"
+      @go-to="find.goTo"
+      @replace="find.replace"
+      @replace-all="find.replaceAll"
+      @close="closeFind"
+    />
   </div>
 </template>
 

@@ -151,8 +151,7 @@ function createState(): EditorState {
       lineNumbers(),
       history(),
       highlightActiveLine(),
-      // Ctrl-H deletes backward on macOS, but here it opens find and replace.
-      keymap.of([...defaultKeymap.filter(({ mac }) => mac !== 'Ctrl-h'), ...historyKeymap]),
+      keymap.of([...defaultKeymap, ...historyKeymap]),
       language.of([]),
       syntaxHighlighting(highlight),
       EditorView.lineWrapping,

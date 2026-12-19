@@ -5,7 +5,7 @@ Leaf opens a Markdown file straight from Finder and renders it instantly, with a
 ### What's new
 
 - **New Markdown page.** Text keeps to a readable column on a plain background. Long code and wide tables use the margin when they need it. Headings, lists, tasks, quotes, tables and code have a new style, and `⌘+` scales all of them.
-- **Find and replace.** `⌘F` finds text in the rendered view, in the editor and in JSON trees. `⌃H` adds a replacement. With `⇧`, both work in all open files.
+- **Find and replace.** `⌘F` finds text in the rendered view, in the editor and in JSON trees. `⌥⌘F` adds a replacement. `⇧⌘F` finds and replaces in all open files. The shortcuts are the same as in Sublime Text.
 - **New files.** `⌘N` opens an empty file in the editor. New Window is now `⇧⌘N`.
 - **Session restore.** Leaf opens with the windows and tabs from the last time, and unsaved text is kept.
 - **Window tabs.** Leaf windows can be tabs of one macOS window. `⌘1`…`⌘9` select a file tab, and `⌥⌘1`…`⌥⌘9` select a window tab.

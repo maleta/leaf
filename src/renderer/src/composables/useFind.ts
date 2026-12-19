@@ -11,11 +11,8 @@ import {
 } from '../text-search'
 import type { Tab } from './useDocument'
 
-export interface FindMode {
-  replacing: boolean
-  /** Search every open tab rather than only the active one. */
-  everywhere: boolean
-}
+/** `everywhere` finds and replaces in every open tab, the others only in the active one. */
+export type FindMode = 'find' | 'replace' | 'everywhere'
 
 export interface FileMatches {
   tab: Tab
@@ -83,15 +80,13 @@ export function useFind({ tabs, path, view, editor, preview, showTab, cancelRest
   const place = ref<(Position & { path: string }) | null>(null)
 
   const searching = computed(() => (mode.value && query.text ? { ...query } : null))
-  const inSource = computed(
-    () => view.value !== 'preview' || !!mode.value?.replacing || !!mode.value?.everywhere
-  )
+  const inSource = computed(() => view.value !== 'preview' || mode.value !== 'find')
 
   const files = computed((): FileMatches[] => {
     const wanted = searching.value
     if (!wanted || !inSource.value) return []
     return tabs.value
-      .filter((tab) => mode.value?.everywhere || tab.path === path.value)
+      .filter((tab) => mode.value === 'everywhere' || tab.path === path.value)
       .map((tab) => ({ tab, matches: findMatches(tab.draft, wanted) }))
       .filter(({ matches }) => matches.length > 0)
   })
@@ -198,7 +193,7 @@ export function useFind({ tabs, path, view, editor, preview, showTab, cancelRest
   watch(
     searching,
     async (wanted) => {
-      if (!wanted || mode.value?.everywhere) return
+      if (!wanted || mode.value === 'everywhere') return
       if (inSource.value) {
         if (total.value) goToIndex(indexFrom(start()))
         return

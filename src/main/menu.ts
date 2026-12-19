@@ -60,18 +60,14 @@ export function buildMenu(handlers: {
       label: 'Find',
       submenu: [
         { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: send('find') },
-        // Control on macOS too, where ⌘H hides the app.
-        { label: 'Find and Replace…', accelerator: 'Ctrl+H', click: send('replace') },
+        { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: send('find-next') },
+        { label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', click: send('find-previous') },
         { type: 'separator' },
+        { label: 'Find and Replace…', accelerator: 'CmdOrCtrl+Alt+F', click: send('replace') },
         {
           label: 'Find in All Open Files…',
           accelerator: 'CmdOrCtrl+Shift+F',
           click: send('find-everywhere')
-        },
-        {
-          label: 'Replace in All Open Files…',
-          accelerator: 'Ctrl+Shift+H',
-          click: send('replace-everywhere')
         }
       ]
     },
