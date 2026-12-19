@@ -46,6 +46,12 @@ interface WindowState {
 const windows = new Map<number, WindowState>()
 /** Every window's tabs and unsaved text as its renderer last reported them, written to disk. */
 const sessions = new Map<number, WindowSession>()
+/**
+ * Native macOS window tabs Leaf put together itself, by window id. Windows the user
+ * drags between tab bars by hand are not seen, since macOS does not report it.
+ */
+const groups = new Map<number, number>()
+let nextGroup = 1
 let quitting = false
 let persistTimer: NodeJS.Timeout | undefined
 let lastFocusedId: number | undefined
@@ -64,7 +70,7 @@ function stateFor(event: { sender: Electron.WebContents }): {
 function flushSession(): void {
   clearTimeout(persistTimer)
   try {
-    saveSession([...sessions.values()])
+    saveSession([...sessions].map(([id, session]) => ({ ...session, group: groups.get(id) })))
   } catch (error) {
     console.error('Could not save the session', error)
   }
@@ -78,8 +84,63 @@ function persistSession(): void {
 /** Brings back the given windows, or one empty window when there are none. */
 function reopen(saved: WindowSession[]): void {
   sessions.clear()
+  groups.clear()
   if (!saved.length) createWindow()
-  saved.forEach((session) => createWindow(session))
+  const firstOfGroup = new Map<number, BrowserWindow>()
+  for (const session of saved) {
+    const group = session.group
+    const window = createWindow(session, group === undefined ? undefined : firstOfGroup.get(group))
+    if (group !== undefined && !firstOfGroup.has(group)) firstOfGroup.set(group, window)
+  }
+}
+
+function groupOf(window: BrowserWindow): number {
+  const group = groups.get(window.id) ?? nextGroup++
+  groups.set(window.id, group)
+  return group
+}
+
+/** A new window as a tab beside the focused one. */
+function newWindowTab(): void {
+  const focused = BrowserWindow.getFocusedWindow()
+  if (focused) createWindow(undefined, focused)
+  else newWindow()
+}
+
+function mergeAllWindows(): void {
+  const focused = BrowserWindow.getFocusedWindow()
+  if (!focused) return
+  // mergeAllWindows() leaves the windows apart until the next launch; adding each tab works at once.
+  const group = groupOf(focused)
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window === focused) continue
+    focused.addTabbedWindow(window)
+    groups.set(window.id, group)
+  }
+  focused.focus()
+  persistSession()
+}
+
+/**
+ * The windows sharing the focused window's native tab bar, in the order Leaf opened them;
+ * tabs the user reordered by hand keep their original position here.
+ */
+function showWindowTab(position: number): void {
+  const focused = BrowserWindow.getFocusedWindow()
+  if (!focused) return
+  const group = groups.get(focused.id)
+  const members = BrowserWindow.getAllWindows()
+    .filter((window) => group === undefined || groups.get(window.id) === group)
+    .sort((a, b) => a.id - b.id)
+  members[position - 1]?.focus()
+}
+
+function moveTabToNewWindow(): void {
+  const focused = BrowserWindow.getFocusedWindow()
+  if (!focused) return
+  focused.moveTabToNewWindow()
+  groups.delete(focused.id)
+  persistSession()
 }
 
 /** A new window, unless every window was closed, in which case the last ones come back. */
@@ -88,15 +149,15 @@ function newWindow(): void {
   else reopen([...sessions.values()])
 }
 
-function createWindow(session?: WindowSession): BrowserWindow {
+/** `tabOf` puts the window in that window's native tab bar instead of on its own. */
+function createWindow(session?: WindowSession, tabOf?: BrowserWindow): BrowserWindow {
   const window = new BrowserWindow({
+    tabbingIdentifier: 'leaf',
     width: 1180,
     height: 820,
     minWidth: 520,
     minHeight: 400,
     show: false,
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 14, y: 16 },
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#16181d' : '#ffffff',
     webPreferences: {
       preload: join(bundleDir, '../preload/index.mjs'),
@@ -115,6 +176,10 @@ function createWindow(session?: WindowSession): BrowserWindow {
     queued: []
   })
   if (session) sessions.set(window.id, session)
+  if (tabOf && !tabOf.isDestroyed()) {
+    tabOf.addTabbedWindow(window)
+    groups.set(window.id, groupOf(tabOf))
+  }
 
   window.on('ready-to-show', () => window.show())
   window.on('focus', () => (lastFocusedId = window.id))
@@ -135,8 +200,12 @@ function createWindow(session?: WindowSession): BrowserWindow {
     windows.delete(window.id)
     if (quitting || !windows.size) return
     sessions.delete(window.id)
+    groups.delete(window.id)
     persistSession()
   })
+
+  // Also what puts a + on the native tab bar.
+  window.on('new-window-for-tab', () => createWindow(undefined, window))
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
@@ -221,7 +290,6 @@ function syncTabs(window: BrowserWindow, tabs: string[], active?: string): void 
     )
   }
 
-  window.setTitle(active ? basename(active) : app.name)
   window.setRepresentedFilename(active ?? '')
 }
 
@@ -299,6 +367,17 @@ app.whenReady().then(() => {
   buildMenu({
     openDialog: showOpenDialog,
     newWindow,
+    newWindowTab,
+    mergeAllWindows,
+    moveTabToNewWindow,
+    selectWindowTab: (step) => {
+      const focused = BrowserWindow.getFocusedWindow()
+      if (step > 0) focused?.selectNextTab()
+      else focused?.selectPreviousTab()
+    },
+    showTab: (position) =>
+      BrowserWindow.getFocusedWindow()?.webContents.send('menu:show-tab', position),
+    showWindowTab,
     send: (command) => BrowserWindow.getFocusedWindow()?.webContents.send('menu:command', command)
   })
 
@@ -379,8 +458,6 @@ function registerIpc(): void {
     return result.filePath
   })
 
-  ipcMain.handle('doc:reveal', (_event, filePath: string) => shell.showItemInFolder(filePath))
-
   ipcMain.handle('win:set-edited', (event, edited: boolean) => {
     const { window, state } = stateFor(event)
     if (state) state.edited = edited
@@ -404,6 +481,10 @@ function registerIpc(): void {
       message: `Discard unsaved changes to ${name}?`
     })
     return response === 0
+  })
+
+  ipcMain.handle('app:set-theme', (_event, theme: 'system' | 'light' | 'dark') => {
+    nativeTheme.themeSource = theme
   })
 
   ipcMain.handle('shell:open-external', (_event, url: string) => shell.openExternal(url))

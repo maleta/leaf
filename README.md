@@ -77,6 +77,7 @@ To uninstall: delete the app, and `~/Library/Application Support/Leaf`
 | Settings | `⌘,` |
 | Text size | `⌘+` / `⌘-` / `⌘0` |
 | New file / window | `⌘N` / `⇧⌘N` |
+| Tab 1…9 / window tab 1…9 | `⌘1`…`⌘9` / `⌥⌘1`…`⌥⌘9` |
 
 Besides Markdown, Leaf shows plain-text and data files (`.txt`, `.text`, `.log`,
 `.json`, `.jsonl`, `.yml`, `.yaml`, `.toml`, `.xml`, `.ini`, `.conf` and `.csv`)

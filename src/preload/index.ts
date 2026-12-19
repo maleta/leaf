@@ -24,12 +24,14 @@ const api = {
     ipcRenderer.invoke('doc:save', filePath, content),
   saveAs: (filePath: string | null, content: string): Promise<string | null> =>
     ipcRenderer.invoke('doc:save-as', filePath, content),
-  reveal: (filePath: string): Promise<void> => ipcRenderer.invoke('doc:reveal', filePath),
   listDirectory: (dirPath?: string): Promise<DirListing> => ipcRenderer.invoke('fs:list', dirPath),
   confirmDiscard: (name: string): Promise<boolean> =>
     ipcRenderer.invoke('doc:confirm-discard', name),
   setEdited: (edited: boolean): Promise<void> => ipcRenderer.invoke('win:set-edited', edited),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('shell:open-external', url),
+  /** The title bar and native window tabs follow Leaf's theme rather than the system's. */
+  setTheme: (theme: 'system' | 'light' | 'dark'): Promise<void> =>
+    ipcRenderer.invoke('app:set-theme', theme),
   /** Electron no longer exposes File.path in the renderer. */
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
 
@@ -37,7 +39,9 @@ const api = {
     subscribe('doc:opened', handler),
   onExternalChange: (handler: (document: Document) => void) =>
     subscribe('doc:external-change', handler),
-  onMenuCommand: (handler: (command: MenuCommand) => void) => subscribe('menu:command', handler)
+  onMenuCommand: (handler: (command: MenuCommand) => void) => subscribe('menu:command', handler),
+  /** A 1-based tab position from Cmd+1…9. */
+  onShowTab: (handler: (position: number) => void) => subscribe('menu:show-tab', handler)
 }
 
 export type MdPreviewApi = typeof api
