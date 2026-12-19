@@ -41,6 +41,8 @@ interface WindowState {
   /** The renderer has asked for its saved tabs; files opened before that wait in `queued`. */
   restored: boolean
   queued: string[]
+  /** The same for a new file. */
+  newFile: boolean
 }
 
 const windows = new Map<number, WindowState>()
@@ -86,11 +88,12 @@ function reopen(saved: WindowSession[]): void {
   sessions.clear()
   groups.clear()
   if (!saved.length) createWindow()
-  const firstOfGroup = new Map<number, BrowserWindow>()
+  // A native tab lands right after the one it is added to, so each joins the last of its group.
+  const lastOfGroup = new Map<number, BrowserWindow>()
   for (const session of saved) {
     const group = session.group
-    const window = createWindow(session, group === undefined ? undefined : firstOfGroup.get(group))
-    if (group !== undefined && !firstOfGroup.has(group)) firstOfGroup.set(group, window)
+    const window = createWindow(session, group === undefined ? undefined : lastOfGroup.get(group))
+    if (group !== undefined) lastOfGroup.set(group, window)
   }
 }
 
@@ -112,10 +115,12 @@ function mergeAllWindows(): void {
   if (!focused) return
   // mergeAllWindows() leaves the windows apart until the next launch; adding each tab works at once.
   const group = groupOf(focused)
+  let last = focused
   for (const window of BrowserWindow.getAllWindows()) {
     if (window === focused) continue
-    focused.addTabbedWindow(window)
+    last.addTabbedWindow(window)
     groups.set(window.id, group)
+    last = window
   }
   focused.focus()
   persistSession()
@@ -149,6 +154,20 @@ function newWindow(): void {
   else reopen([...sessions.values()])
 }
 
+/** A new file in the window in use; with none open, the last ones come back first. */
+function newFile(): void {
+  if (!windows.size) newWindow()
+  const window = BrowserWindow.getFocusedWindow() ?? targetWindow()
+  const state = window && windows.get(window.id)
+  if (!state) return
+  if (!state.restored) {
+    state.newFile = true
+    return
+  }
+  window.focus()
+  window.webContents.send('menu:command', 'new-file')
+}
+
 /** `tabOf` puts the window in that window's native tab bar instead of on its own. */
 function createWindow(session?: WindowSession, tabOf?: BrowserWindow): BrowserWindow {
   const window = new BrowserWindow({
@@ -173,7 +192,8 @@ function createWindow(session?: WindowSession, tabOf?: BrowserWindow): BrowserWi
     watchers: new Map(),
     edited: false,
     restored: false,
-    queued: []
+    queued: [],
+    newFile: false
   })
   if (session) sessions.set(window.id, session)
   if (tabOf && !tabOf.isDestroyed()) {
@@ -253,14 +273,21 @@ async function openInWindow(window: BrowserWindow, filePath: string, preview: bo
   }
 }
 
-/** A saved tab with its file as it is on disk now, or null when the file is gone and nothing was unsaved. */
+/**
+ * A saved tab with its file as it is on disk now, or null when the file is gone and nothing was unsaved.
+ * A draft whose file has changed since keeps the text it started from, so that saving it cannot go unnoticed.
+ */
 async function restoreTab(tab: SessionTab): Promise<RestoredWindow['tabs'][number] | null> {
   const blank = { path: tab.path, name: tab.name, content: '' }
-  if (isUntitled(tab.path)) return { document: blank, draft: tab.draft ?? '' }
+  if (isUntitled(tab.path)) return { document: blank, draft: tab.draft ?? '', conflict: null }
   try {
-    return { document: await readDocument(tab.path), draft: tab.draft }
+    const document = await readDocument(tab.path)
+    if (tab.draft === null || tab.base === undefined || tab.base === document.content) {
+      return { document, draft: tab.draft, conflict: null }
+    }
+    return { document: { ...document, content: tab.base }, draft: tab.draft, conflict: document }
   } catch {
-    return tab.draft === null ? null : { document: blank, draft: tab.draft }
+    return tab.draft === null ? null : { document: blank, draft: tab.draft, conflict: null }
   }
 }
 
@@ -300,20 +327,23 @@ function targetWindow(preferred?: BrowserWindow): BrowserWindow | undefined {
   return all.find((window) => window.id === lastFocusedId) ?? all[0]
 }
 
+/** Looks in the session too, since a window that is still loading has reported no tabs yet. */
+function holdsFile(window: BrowserWindow, filePath: string): boolean {
+  if (windows.get(window.id)?.tabs.includes(filePath)) return true
+  return sessions.get(window.id)?.tabs.some((tab) => tab.path === filePath) ?? false
+}
+
 /** `preview` is set for files opened from Finder, which are there to be read. */
 function handleFile(filePath: string, preferred?: BrowserWindow, preview = false): void {
   if (!ready) {
     pendingFiles.push(filePath)
     return
   }
+  if (!windows.size) newWindow()
   const window =
-    BrowserWindow.getAllWindows().find((candidate) =>
-      windows.get(candidate.id)?.tabs.includes(filePath)
-    ) ?? targetWindow(preferred)
-  if (!window) {
-    void openInWindow(createWindow(), filePath, preview)
-    return
-  }
+    BrowserWindow.getAllWindows().find((candidate) => holdsFile(candidate, filePath)) ??
+    targetWindow(preferred)
+  if (!window) return
   window.focus()
   void openInWindow(window, filePath, preview)
 }
@@ -366,6 +396,7 @@ app.whenReady().then(() => {
   registerIpc()
   buildMenu({
     openDialog: showOpenDialog,
+    newFile,
     newWindow,
     newWindowTab,
     mergeAllWindows,
@@ -410,7 +441,8 @@ function registerIpc(): void {
     const { window, state } = stateFor(event)
     const session = window ? sessions.get(window.id) : undefined
     const queued = state?.queued.splice(0) ?? []
-    if (state) state.restored = true
+    const newFile = state?.newFile ?? false
+    if (state) Object.assign(state, { restored: true, newFile: false })
 
     const tabs = await Promise.all((session?.tabs ?? []).map(restoreTab))
     const opened = await Promise.all(
@@ -425,7 +457,8 @@ function registerIpc(): void {
       tabs: tabs.filter((tab) => tab !== null),
       active: session?.active ?? null,
       view: session?.view ?? null,
-      opened: opened.filter((document): document is Document => document !== null)
+      opened: opened.filter((document): document is Document => document !== null),
+      newFile
     }
   })
 

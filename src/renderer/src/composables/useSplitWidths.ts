@@ -35,6 +35,14 @@ function save(): void {
   }
 }
 
+// Saving writes every file's share, so shares set in another window have to be taken over first.
+window.addEventListener('storage', ({ key }) => {
+  if (key !== STORAGE_KEY) return
+  const stored = load()
+  Object.keys(shares).forEach((path) => path in stored || delete shares[path])
+  Object.assign(shares, stored)
+})
+
 export function useSplitWidths(): SplitWidths {
   return {
     share: (path) => (path !== null ? shares[path] : undefined) ?? DEFAULT_SHARE,

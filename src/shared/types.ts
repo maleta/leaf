@@ -84,6 +84,8 @@ export interface SessionTab {
   path: string
   name: string
   draft: string | null
+  /** The text on disk that `draft` started from. */
+  base?: string
 }
 
 export interface WindowSession {
@@ -96,8 +98,11 @@ export interface WindowSession {
 
 /** What a window starts from: its saved tabs, then files opened from Finder while it loaded. */
 export interface RestoredWindow {
-  tabs: Array<{ document: Document; draft: string | null }>
+  /** `conflict` is the file as it is now, when it changed under an unsaved draft. */
+  tabs: Array<{ document: Document; draft: string | null; conflict: Document | null }>
   active: string | null
   view: ViewMode | null
   opened: Document[]
+  /** A new file was asked for while the window loaded. */
+  newFile: boolean
 }

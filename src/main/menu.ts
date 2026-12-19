@@ -3,6 +3,7 @@ import type { MenuCommand } from '../shared/types.js'
 
 export function buildMenu(handlers: {
   openDialog: (window?: BrowserWindow) => void
+  newFile: () => void
   newWindow: () => void
   newWindowTab: () => void
   mergeAllWindows: () => void
@@ -37,7 +38,7 @@ export function buildMenu(handlers: {
     {
       label: 'File',
       submenu: [
-        { label: 'New File', accelerator: 'CmdOrCtrl+N', click: send('new-file') },
+        { label: 'New File', accelerator: 'CmdOrCtrl+N', click: () => handlers.newFile() },
         { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => handlers.newWindow() },
         {
           label: 'New Window Tab',

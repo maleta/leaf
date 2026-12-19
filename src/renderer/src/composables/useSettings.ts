@@ -62,6 +62,11 @@ watch(
   { deep: true }
 )
 
+// Every window holds its own copy; this is another one saving a change.
+window.addEventListener('storage', ({ key }) => {
+  if (key === STORAGE_KEY) Object.assign(settings, load())
+})
+
 export function useSettings(): Settings {
   return settings
 }
