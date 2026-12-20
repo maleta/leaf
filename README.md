@@ -1,7 +1,10 @@
 # Leaf
 
-A macOS app that opens a Markdown file straight from Finder and renders it
-instantly, with an optional split-screen editor. Rendering is done by
+**Leaf is a secure-by-design file viewer for macOS: it never connects to the network,
+runs nothing from a document and keeps no history of the files you open.**
+
+It opens a Markdown file straight from Finder and renders it instantly, with an
+optional split-screen editor. Rendering is done by
 [`vue-stream-markdown`](https://github.com/jinghaihan/vue-stream-markdown), so
 the same engine that drives streaming LLM output also drives the typewriter mode.
 
