@@ -44,6 +44,8 @@ interface WindowState {
   queued: string[]
   /** The same for a new file. */
   newFile: boolean
+  /** Set once the window may close, with what becomes of its saved tabs. */
+  leaving?: 'kept' | 'discarded'
 }
 
 const windows = new Map<number, WindowState>()
@@ -70,12 +72,17 @@ function stateFor(event: { sender: Electron.WebContents }): {
   return { window, state: window ? windows.get(window.id) : undefined }
 }
 
+/** By window id, so that windows come back in the order they were opened. */
+function savedWindows(): WindowSession[] {
+  return [...sessions]
+    .sort(([a], [b]) => a - b)
+    .map(([id, session]) => ({ ...session, group: groups.get(id) }))
+}
+
 function flushSession(): void {
   clearTimeout(persistTimer)
   try {
-    // By window id, so that windows come back in the order they were opened.
-    const ordered = [...sessions].sort(([a], [b]) => a - b)
-    saveSession(ordered.map(([id, session]) => ({ ...session, group: groups.get(id) })))
+    saveSession(savedWindows())
   } catch (error) {
     console.error('Could not save the session', error)
   }
@@ -154,7 +161,7 @@ function moveTabToNewWindow(): void {
 /** A new window, unless every window was closed, in which case the last ones come back. */
 function newWindow(): void {
   if (windows.size) createWindow()
-  else reopen([...sessions.values()])
+  else reopen(savedWindows())
 }
 
 /** Hands a clicked link to the browser or mail app. Other schemes could mount a share or start a program. */
@@ -166,6 +173,48 @@ function openOutside(url: string): void {
 function bringForward(window: BrowserWindow): void {
   if (window.isMinimized()) window.restore()
   window.focus()
+}
+
+/** Windows told to close a moment ago, to be looked at together. */
+const closing = new Set<BrowserWindow>()
+let closingTimer: NodeJS.Timeout | undefined
+/** Long enough for all native tabs of a window to be told, too short to notice, in milliseconds. */
+const CLOSING_MS = 50
+
+/**
+ * The red button closes every native tab, and each of them is a window of its own here. Only
+ * together do they show whether the last window is going, whose text is kept, or one of several.
+ */
+function closeTogether(window: BrowserWindow): void {
+  closing.add(window)
+  clearTimeout(closingTimer)
+  closingTimer = setTimeout(settleClosing, CLOSING_MS)
+}
+
+function settleClosing(): void {
+  const leaving = [...closing].filter((window) => windows.has(window.id))
+  closing.clear()
+  const kept = leaving.length === windows.size
+  const edited = leaving.filter((window) => windows.get(window.id)?.edited)
+  if (!kept && edited.length && !confirmClosing(leaving, edited.length)) return
+  for (const window of leaving) {
+    const state = windows.get(window.id)
+    if (state) state.leaving = kept ? 'kept' : 'discarded'
+    window.close()
+  }
+}
+
+function confirmClosing(leaving: BrowserWindow[], edited: number): boolean {
+  const inFront = leaving.find((window) => window.isFocused()) ?? leaving[0]
+  const response = dialog.showMessageBoxSync(inFront, {
+    type: 'warning',
+    buttons: ['Discard Changes', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    message: 'Close this window and discard unsaved changes?',
+    detail: edited > 1 ? `${edited} of its window tabs have unsaved changes.` : undefined
+  })
+  return response === 0
 }
 
 /** A new file in the window in use; with none open, the last ones come back first. */
@@ -218,21 +267,15 @@ function createWindow(session?: WindowSession, tabOf?: BrowserWindow): BrowserWi
   window.on('ready-to-show', () => window.show())
   window.on('focus', () => (lastFocusedId = window.id))
   window.on('close', (event) => {
-    // Quitting or closing the last window keeps its unsaved text for the next launch.
-    if (quitting || windows.size === 1 || !windows.get(window.id)?.edited) return
-    const response = dialog.showMessageBoxSync(window, {
-      type: 'warning',
-      buttons: ['Discard Changes', 'Cancel'],
-      defaultId: 1,
-      cancelId: 1,
-      message: 'Close this window and discard unsaved changes?'
-    })
-    if (response !== 0) event.preventDefault()
+    if (quitting || windows.get(window.id)?.leaving) return
+    event.preventDefault()
+    closeTogether(window)
   })
   window.on('closed', () => {
-    windows.get(window.id)?.watchers.forEach((unwatch) => unwatch())
+    const state = windows.get(window.id)
+    state?.watchers.forEach((unwatch) => unwatch())
     windows.delete(window.id)
-    if (quitting || !windows.size) return
+    if (quitting || !windows.size || state?.leaving === 'kept') return
     sessions.delete(window.id)
     groups.delete(window.id)
     persistSession()
