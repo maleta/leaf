@@ -2,7 +2,7 @@
   "name": "leaf",
   "productName": "Leaf",
   "version": "0.5.1",
-  "description": "Instant markdown preview and split-screen editor for macOS",
+  "description": "Secure-by-design viewer for Markdown, JSON and text files on macOS, with a split editor",
   "keywords": [
     "markdown",
     "preview",
