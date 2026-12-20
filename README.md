@@ -110,11 +110,12 @@ The line between editor and preview can be dragged, and it settles in the middle
 when it comes close. Each tab keeps its own width for as long as it is open, also
 across launches; a double-click on the line puts it back in the middle.
 
-Leaf remembers its windows. Quitting, or closing the last window, keeps every tab,
-including unsaved text and untitled files, and the next launch brings them back
-as they were, so quitting never asks about unsaved changes. Closing one of several
-windows still asks, since that window is gone for good. A file double-clicked in
-Finder opens in a new tab beside the restored ones, in the rendered view.
+Leaf remembers its windows. Quitting, or closing the last window with all its window
+tabs, keeps every tab, including unsaved text and untitled files, and the next launch
+brings them back as they were, so quitting never asks about unsaved changes. Closing
+one of several windows still asks, since that window is gone for good. A file
+double-clicked in Finder opens in a new tab beside the restored ones, in the rendered
+view.
 
 ### Find and replace
 
