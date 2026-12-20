@@ -11,6 +11,8 @@ export interface Tab {
   onDisk: string
   /** The live buffer: what the editor holds and the preview renders. */
   draft: string
+  /** The editor's share of the split view, 0..1. It goes with the tab, so a closed file leaves no record. */
+  editorShare?: number
   /** Set when the file changed on disk while the buffer had unsaved edits. */
   conflict: Document | null
 }

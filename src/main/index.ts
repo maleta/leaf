@@ -18,7 +18,7 @@ import {
   type Document
 } from './file-service.js'
 import { buildMenu } from './menu.js'
-import { blockNetwork, disableNameResolution } from './offline.js'
+import { blockNetwork, confine, devServer, disableNameResolution } from './offline.js'
 import { loadSession, saveSession } from './session.js'
 import {
   isOpenable,
@@ -157,6 +157,11 @@ function newWindow(): void {
   else reopen([...sessions.values()])
 }
 
+/** Hands a clicked link to the browser or mail app. Other schemes could mount a share or start a program. */
+function openOutside(url: string): void {
+  if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url)
+}
+
 /** Focusing alone leaves a minimised window in the Dock. */
 function bringForward(window: BrowserWindow): void {
   if (window.isMinimized()) window.restore()
@@ -236,13 +241,14 @@ function createWindow(session?: WindowSession, tabOf?: BrowserWindow): BrowserWi
   // Also what puts a + on the native tab bar.
   window.on('new-window-for-tab', () => createWindow(undefined, window))
 
+  confine(window.webContents)
   window.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    openOutside(url)
     return { action: 'deny' }
   })
 
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    window.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  if (devServer) {
+    window.loadURL(devServer)
   } else {
     window.loadFile(join(bundleDir, '../renderer/index.html'))
   }
@@ -292,16 +298,17 @@ async function openInWindow(window: BrowserWindow, filePath: string, preview: bo
  * A draft whose file has changed since keeps the text it started from, so that saving it cannot go unnoticed.
  */
 async function restoreTab(tab: SessionTab): Promise<RestoredWindow['tabs'][number] | null> {
+  const { draft, base, editorShare } = tab
   const blank = { path: tab.path, name: tab.name, content: '' }
-  if (isUntitled(tab.path)) return { document: blank, draft: tab.draft ?? '', conflict: null }
+  if (isUntitled(tab.path)) return { document: blank, draft: draft ?? '', conflict: null, editorShare }
   try {
     const document = await readDocument(tab.path)
-    if (tab.draft === null || tab.base === undefined || tab.base === document.content) {
-      return { document, draft: tab.draft, conflict: null }
+    if (draft === null || base === undefined || base === document.content) {
+      return { document, draft, conflict: null, editorShare }
     }
-    return { document: { ...document, content: tab.base }, draft: tab.draft, conflict: document }
+    return { document: { ...document, content: base }, draft, conflict: document, editorShare }
   } catch {
-    return tab.draft === null ? null : { document: blank, draft: tab.draft, conflict: null }
+    return draft === null ? null : { document: blank, draft, conflict: null, editorShare }
   }
 }
 
@@ -546,5 +553,5 @@ function registerIpc(): void {
     nativeTheme.themeSource = theme
   })
 
-  ipcMain.handle('shell:open-external', (_event, url: string) => shell.openExternal(url))
+  ipcMain.handle('shell:open-external', (_event, url: string) => openOutside(url))
 }

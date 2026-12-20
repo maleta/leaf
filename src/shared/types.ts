@@ -94,6 +94,8 @@ export interface SessionTab {
   draft: string | null
   /** The text on disk that `draft` started from. */
   base?: string
+  /** The editor's share of the split view, 0..1, once it has been moved from the middle. */
+  editorShare?: number
 }
 
 export interface WindowSession {
@@ -107,7 +109,12 @@ export interface WindowSession {
 /** What a window starts from: its saved tabs, then files opened from Finder while it loaded. */
 export interface RestoredWindow {
   /** `conflict` is the file as it is now, when it changed under an unsaved draft. */
-  tabs: Array<{ document: Document; draft: string | null; conflict: Document | null }>
+  tabs: Array<{
+    document: Document
+    draft: string | null
+    conflict: Document | null
+    editorShare?: number
+  }>
   active: string | null
   view: ViewMode | null
   opened: Document[]
