@@ -11,7 +11,13 @@ into the app, so nothing is fetched from a CDN and everything works offline.
 Leaf never connects to the network. Chromium inside the app resolves no host
 names and every request that would leave the machine is cancelled, so there are
 no update checks, no telemetry, and remote images in a document are not loaded.
-Links you click still open in your browser.
+Scripts, frames, forms and other active HTML in a document are left out, and the
+window loads nothing from the disk but the app itself. Web and mail links you click
+open in your browser or mail app; links with other schemes do nothing.
+
+Leaf keeps no history of the files you open. Its own data holds your settings and,
+for the tabs that are open, their paths and any unsaved text, which is what brings
+them back at the next launch. Closing a tab removes it from there.
 
 ![Leaf showing a Markdown page, the split editor, a replacement across three open files and a search in a JSON tree](docs/demo.gif)
 
@@ -101,8 +107,8 @@ alone; `⌘E` puts the preview beside it and takes it away again. The first `⌘
 asks where to save it, starting in the folder the file tree shows.
 
 The line between editor and preview can be dragged, and it settles in the middle
-when it comes close. Each file keeps its own width, so the split comes back where
-you left it; a double-click on the line puts it back in the middle.
+when it comes close. Each tab keeps its own width for as long as it is open, also
+across launches; a double-click on the line puts it back in the middle.
 
 Leaf remembers its windows. Quitting, or closing the last window, keeps every tab,
 including unsaved text and untitled files, and the next launch brings them back

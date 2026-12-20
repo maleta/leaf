@@ -10,7 +10,12 @@ Leaf opens a Markdown file straight from Finder and renders it instantly, with a
 - **Session restore.** Leaf opens with the windows and tabs from the last time, and unsaved text is kept.
 - **Window tabs.** Leaf windows can be tabs of one macOS window. `⌘1`…`⌘9` select a file tab, and `⌥⌘1`…`⌥⌘9` select a window tab.
 - **Split view.** You can drag the line between the editor and the preview. It stops in the middle, and each file keeps its own width.
-- **No network access.** Leaf blocks all its network requests, so remote images in a document do not load. Links still open in your browser.
+- **No network access.** Leaf blocks all its network requests, so remote images in a document do not load. Web and mail links still open in your browser or mail app.
+- **No history.** Leaf stores the paths of open tabs and your unsaved text, to restore them at the next start. When you close a tab, Leaf removes both.
+
+### Security
+
+- Scripts, frames and forms in a Markdown document do not run. Before, a document could run a script file from your disk, and this script could read your files.
 
 ### Fixes
 

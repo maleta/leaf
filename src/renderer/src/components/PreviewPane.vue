@@ -7,6 +7,7 @@ import { mermaid } from '@stream-markdown/mermaid'
 import type { Settings } from '../composables/useSettings'
 import { useRenderedSearch } from '../composables/useRenderedSearch'
 import { parseRecords } from '../json-records'
+import { passiveContent } from '../passive-content'
 import type { LocatedMatch, SearchQuery } from '../text-search'
 import JsonTree from './JsonTree.vue'
 
@@ -61,6 +62,10 @@ const imageOptions = { caption: false }
 /** Room for the longest line number of a plain-text file, in characters. */
 const digits = computed(() => Math.max(2, String(props.source.split('\n').length).length))
 
+const parserOptions = { plugins: [passiveContent] }
+/** A click on a link opens it; the library would first ask, in a dialog of its own. */
+const linkOptions = { safetyCheck: false }
+
 const extensions = {
   code: code({ cdnOptions, theme: () => ['github-light', 'github-dark'] as const }),
   math: math({ cdnOptions }),
@@ -81,6 +86,8 @@ const extensions = {
       :mode="streaming ? 'streaming' : 'static'"
       :is-dark="isDark"
       :extensions="extensions"
+      :parser-options="parserOptions"
+      :link-options="linkOptions"
       :code-options="verbatim ? undefined : documentCode"
       :image-options="imageOptions"
       :enable-animate="settings.animate && streaming"

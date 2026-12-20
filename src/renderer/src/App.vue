@@ -13,7 +13,6 @@ import { useSettings, type ViewMode } from './composables/useSettings'
 import { useTypewriter } from './composables/useTypewriter'
 import { useSyncScroll } from './composables/useSyncScroll'
 import { useScrollMemory } from './composables/useScrollMemory'
-import { useSplitWidths } from './composables/useSplitWidths'
 import { useFind, type FindMode } from './composables/useFind'
 import { followPointer } from './follow-pointer'
 import {
@@ -50,8 +49,7 @@ const {
 } = useDocument(() => treeFolder.value)
 
 const view = ref<ViewMode>(settings.defaultView)
-const splitWidths = useSplitWidths()
-const editorShare = computed(() => splitWidths.share(path.value))
+const editorShare = computed(() => active.value?.editorShare ?? 0.5)
 const settingsOpen = ref(false)
 const treeOpen = ref(false)
 const dragging = ref(false)
@@ -138,8 +136,6 @@ function newFile(): void {
   scroll.remember(path.value)
   typewriter.skip()
   create()
-  // A closed untitled tab's number can come back; its width must not.
-  if (path.value) splitWidths.forget(path.value)
   setView('editor')
   void nextTick(() => editor.value?.focus())
 }
@@ -279,18 +275,21 @@ function endResize(): void {
 }
 
 function centreDivider(): void {
-  if (!path.value) return
+  if (!active.value) return
   beginResize()
-  splitWidths.forget(path.value)
+  active.value.editorShare = undefined
   endResize()
 }
 
-/** Drags the line between editor and preview; the width is kept per file. */
+/** Neither pane can be dragged away altogether. */
+const MIN_SHARE = 0.15
+
+/** Drags the line between editor and preview; the width is kept per tab. */
 function startResize(event: PointerEvent): void {
   const handle = event.currentTarget as HTMLElement
   const panes = handle.parentElement
-  const target = path.value
-  if (!panes || !target) return
+  const tab = active.value
+  if (!panes || !tab) return
   const bounds = panes.getBoundingClientRect()
   const grip = event.clientX - handle.getBoundingClientRect().left
   beginResize()
@@ -299,24 +298,19 @@ function startResize(event: PointerEvent): void {
     (moved) => {
       const width = moved.clientX - grip - bounds.left
       const snapped = Math.abs(width - bounds.width / 2) <= SNAP
-      splitWidths.set(target, snapped ? 0.5 : width / bounds.width)
+      const share = snapped ? 0.5 : width / bounds.width
+      tab.editorShare = Math.min(1 - MIN_SHARE, Math.max(MIN_SHARE, share))
     },
-    () => {
-      endResize()
-      splitWidths.save()
-    }
+    endResize
   )
 }
 
 /** Counts the saves an open conflict held back; each one makes the bar flash. */
 const heldBack = ref(0)
 
-/** Saving an untitled file gives it a path, and its split width goes along. */
-async function saveKeepingWidth(write: () => Promise<void>): Promise<void> {
-  const before = path.value
+async function saveWith(write: () => Promise<void>): Promise<void> {
   await write()
   if (conflict.value) heldBack.value++
-  if (before && path.value && before !== path.value) splitWidths.move(before, path.value)
 }
 
 function replay(): void {
@@ -334,8 +328,8 @@ function adjustFont(delta: number): void {
 const COMMANDS: Record<MenuCommand, () => void> = {
   'new-file': newFile,
   open: openDialog,
-  save: () => void saveKeepingWidth(save),
-  'save-as': () => void saveKeepingWidth(saveAs),
+  save: () => void saveWith(save),
+  'save-as': () => void saveWith(saveAs),
   find: () => openFind('find'),
   'find-next': () => findStep(1),
   'find-previous': () => findStep(-1),
@@ -362,8 +356,9 @@ function onDrop(event: DragEvent): void {
   }
 }
 
-/** Links inside rendered markdown belong in the user's browser, not this window. */
+/** Links belong in the user's browser, not this window. Most open by themselves; this is for the rest, such as a diagram's. */
 function onClick(event: MouseEvent): void {
+  if (event.defaultPrevented) return
   const href = (event.target as HTMLElement | null)?.closest('a')?.getAttribute('href')
   if (!href || !/^https?:/i.test(href)) return
   event.preventDefault()
@@ -375,6 +370,7 @@ const session = (): WindowSession => ({
   tabs: tabs.value.map((tab) => ({
     path: tab.path,
     name: tab.name,
+    editorShare: tab.editorShare,
     ...(isUntitled(tab.path) || isTabDirty(tab)
       ? { draft: tab.draft, base: tab.onDisk }
       : { draft: null })
@@ -420,8 +416,9 @@ onMounted(() => {
   media.addEventListener('change', onScheme)
 
   void window.mdPreview.restore().then((saved) => {
-    saved.tabs.forEach(({ document, draft, conflict }) => {
+    saved.tabs.forEach(({ document, draft, conflict, editorShare }) => {
       open(document, 'tab', draft)
+      if (active.value) active.value.editorShare = editorShare
       if (conflict) applyExternal(conflict)
     })
     if (saved.view) setView(saved.view)
