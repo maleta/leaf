@@ -20,6 +20,10 @@ fileAssociations:
 mac:
   icon: build/icon.icns
   category: public.app-category.productivity
+  # macOS shows this file in the About window.
+  extraResources:
+    - from: build/Credits.rtf
+      to: Credits.rtf
   target:
     - target: dmg
       arch: [arm64]
